@@ -1,0 +1,13 @@
+node_modules/
+.next/
+out/
+coverage/
+.env*
+!.env.example
+*.tsbuildinfo
+preview-*.png
+workflow-*.png
+workflow-crop-*.png
+
+# clerk configuration (can include secrets)
+/.clerk/
