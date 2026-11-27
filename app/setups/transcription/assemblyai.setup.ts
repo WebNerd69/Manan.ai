@@ -31,10 +31,12 @@ export class AssemblyAiRealtimeSession {
     private readonly socket: WebSocket;
     private readonly events = new EventEmitter();
     private opened = false;
+    private intentionalStop = false;
 
     constructor(
         private readonly onTurn: (turn: AssemblyTurn) => void,
         private readonly onError: (message: string) => void,
+        options: { languageCodes?: string[]; keyterms?: string[]; onClosed?: () => void } = {},
     ) {
         const env = getEnv();
         if (!env.ASSEMBLYAI_API_KEY)
@@ -43,6 +45,8 @@ export class AssemblyAiRealtimeSession {
             sample_rate: "16000",
             encoding: "pcm_s16le",
             speech_model: env.ASSEMBLYAI_STREAMING_MODEL,
+            ...(options.languageCodes?.length ? { language_codes: JSON.stringify(options.languageCodes) } : {}),
+            ...(options.keyterms?.length ? { keyterms_prompt: JSON.stringify(options.keyterms) } : {}),
         });
         this.socket = new WebSocket(
             `wss://streaming.assemblyai.com/v3/ws?${params.toString()}`,
@@ -59,7 +63,11 @@ export class AssemblyAiRealtimeSession {
             this.onError(error.message);
             this.events.emit("failed", error);
         });
-        this.socket.on("close", () => this.events.emit("close"));
+        this.socket.on("close", () => {
+            this.opened = false;
+            this.events.emit("close");
+            if (!this.intentionalStop) options.onClosed?.();
+        });
     }
 
     get isOpen(): boolean {
@@ -95,6 +103,7 @@ export class AssemblyAiRealtimeSession {
     }
 
     async stop(timeoutMs = 5_000): Promise<void> {
+        this.intentionalStop = true;
         if (this.socket.readyState === WebSocket.OPEN) {
             await new Promise<void>((resolve) => {
                 const timeout = setTimeout(() => {
@@ -150,6 +159,7 @@ export class AssemblyAiRealtimeSession {
 export function createAssemblyAiSession(
     onTurn: (turn: AssemblyTurn) => void,
     onError: (message: string) => void,
+    options: { languageCodes?: string[]; keyterms?: string[]; onClosed?: () => void } = {},
 ): AssemblyAiRealtimeSession {
-    return new AssemblyAiRealtimeSession(onTurn, onError);
+    return new AssemblyAiRealtimeSession(onTurn, onError, options);
 }

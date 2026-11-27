@@ -372,6 +372,8 @@ async function todoListNode(state: MainStateType) {
                         runId: state.runId,
                         taskId,
                         ...task,
+                        completed: false,
+                        status: "open",
                         createdAt: new Date(),
                     },
                 },

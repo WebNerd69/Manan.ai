@@ -1,244 +1,111 @@
 import { randomUUID } from "node:crypto";
-import { Command } from "@langchain/langgraph";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/setups/auth/clerk.setup";
-import { getLangGraphCheckpointer } from "@/setups/graph/langgraphCheckpointer.setup";
-import { createMainGraph } from "@/graphs/main.graph";
-import { categories, nodeNames } from "@/graphs/nodeNames";
 import { getConversation } from "@/repositories/conversations.repository";
 import { getMongoDb } from "@/setups/db/mongodb.setup";
-import { NotFoundError } from "@/types/lib/errors";
-import { jsonError } from "@/app/services/http/response.service";
-import {
-    GraphNodeStatusSchema,
-    ClassificationNeedsCategorySchema,
-    ClassificationResultSchema,
-    RunCompletedSchema,
-} from "@/types/events";
+import { jsonError } from "@/services/http/response.service";
+import { executeRun } from "@/services/runs/runExecution.service";
+import { categories } from "@/graphs/nodeNames";
 
 const RunRequestSchema = z.object({
     category: z.enum(categories).optional(),
-    runId: z.string().optional(),
-    outputLanguage: z.string().optional(),
-});
-const encoder = new TextEncoder();
-function event(name: string, data: unknown): Uint8Array {
-    return encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+    runId: z.string().min(1).optional(),
+    outputLanguage: z.string().min(1).max(80).optional(),
+}).strict();
+
+function conflict(runId?: string) {
+    return NextResponse.json(
+        { error: { code: "RUN_ALREADY_ACTIVE", message: "A run is already active for this conversation." }, runId },
+        { status: 409 },
+    );
 }
 
-export async function POST(
-    request: Request,
-    context: { params: Promise<{ id: string }> },
-) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
     try {
-        const { id } = await context.params;
+        const { id: conversationId } = await context.params;
         const userId = await requireUser();
         const input = RunRequestSchema.parse(await request.json());
-        const conversation = await getConversation(userId, id);
-        if (!conversation) throw new NotFoundError("Conversation not found");
-        const runId = input.runId ?? randomUUID();
-        const db = await getMongoDb();
-        await db
-            .collection("runs")
-            .updateOne(
-                { userId, conversationId: id, runId },
-                {
-                    $setOnInsert: {
-                        userId,
-                        conversationId: id,
-                        runId,
-                        status: "running",
-                        createdAt: new Date(),
-                    },
-                    $set: { updatedAt: new Date() },
-                },
-                { upsert: true },
+        if (input.runId && !input.category) {
+            return NextResponse.json(
+                { error: { code: "CATEGORY_REQUIRED", message: "Choose a category to resume this run." } },
+                { status: 400 },
             );
-        const graph = await createMainGraph({
-            checkpointer: await getLangGraphCheckpointer(),
-        });
-        const config = { configurable: { thread_id: `${id}:${runId}` } };
-        const resume = Boolean(input.runId && input.category);
-        const graphInput = resume
-            ? new Command({ resume: input.category })
-            : {
-                  userId,
-                  conversationId: id,
-                  runId,
-                  outputLanguage: input.outputLanguage ?? conversation.outputLanguage,
-                  userTimezone: conversation.userTimezone,
-                  recordedAt: conversation.recordedAt.toISOString(),
-                  transcript: conversation.transcript,
-                  ...(input.category ? { categoryOverride: input.category } : {}),
-                  status: "running" as const,
-              };
+        }
+        const conversation = await getConversation(userId, conversationId);
+        if (!conversation) return NextResponse.json({ error: { code: "NOT_FOUND", message: "Conversation not found" } }, { status: 404 });
 
-        const stream = new ReadableStream<Uint8Array>({
-            async start(controller) {
-                try {
-                    const nodeAttempts = new Map<string, number>();
-                    const events = graph.streamEvents(graphInput, {
-                        ...config,
-                        version: "v2",
-                    });
-                    for await (const rawEvent of events) {
-                        const metadata = rawEvent.metadata;
-                        const node =
-                            typeof metadata?.langgraph_node === "string"
-                                ? metadata.langgraph_node
-                                : undefined;
-                        if (
-                            !node ||
-                            !nodeNames.includes(node as (typeof nodeNames)[number])
-                        )
-                            continue;
-                        const priorAttempt = nodeAttempts.get(node) ?? 0;
-                        if (rawEvent.event === "on_chain_start") {
-                            const attempt = priorAttempt + 1;
-                            nodeAttempts.set(node, attempt);
-                            const status = attempt > 1 ? "retrying" : "started";
-                            controller.enqueue(
-                                event(
-                                    "graph:node-status",
-                                    GraphNodeStatusSchema.parse({
-                                        node,
-                                        status,
-                                        attempt,
-                                    }),
-                                ),
-                            );
-                        } else if (rawEvent.event === "on_chain_end") {
-                            controller.enqueue(
-                                event(
-                                    "graph:node-status",
-                                    GraphNodeStatusSchema.parse({
-                                        node,
-                                        status: "completed",
-                                        attempt: Math.max(1, priorAttempt),
-                                    }),
-                                ),
-                            );
-                        }
-                    }
-                    const snapshot = await graph.getState(config);
-                    const finalState = snapshot.values;
-                    if (
-                        !finalState.category &&
-                        snapshot.next.includes("classifierNode")
-                    ) {
-                        const status = "awaiting_category";
-                        await db
-                            .collection("runs")
-                            .updateOne(
-                                { userId, conversationId: id, runId },
-                                { $set: { status, updatedAt: new Date() } },
-                            );
-                        await db
-                            .collection("conversations")
-                            .updateOne(
-                                { _id: conversation._id, userId },
-                                { $set: { status, updatedAt: new Date() } },
-                            );
-                        controller.enqueue(
-                            event(
-                                "classification:needs_category",
-                                ClassificationNeedsCategorySchema.parse({
-                                    candidates: [
-                                        "classroom",
-                                        "workMeeting",
-                                        "brainstorming",
-                                        "dayToDay",
-                                    ],
-                                    confidence: finalState.categoryConfidence,
-                                    message: {
-                                        text: "Which category fits this conversation?",
-                                        tone: "warning",
-                                    },
-                                }),
-                            ),
-                        );
-                    } else {
-                        if (finalState.category)
-                            controller.enqueue(
-                                event(
-                                    "classification:result",
-                                    ClassificationResultSchema.parse({
-                                        category: finalState.category,
-                                        confidence: finalState.categoryConfidence,
-                                        message: {
-                                            text: `Looks like ${finalState.category} (${Math.round(finalState.categoryConfidence * 100)}%)`,
-                                            tone: "info",
-                                        },
-                                    }),
-                                ),
-                            );
-                        await db
-                            .collection("runs")
-                            .updateOne(
-                                { userId, conversationId: id, runId },
-                                {
-                                    $set: {
-                                        status: finalState.status,
-                                        category: finalState.category,
-                                        updatedAt: new Date(),
-                                        completedAt: new Date(),
-                                    },
-                                },
-                            );
-                        await db
-                            .collection("conversations")
-                            .updateOne(
-                                { _id: conversation._id, userId },
-                                {
-                                    $set: {
-                                        status: finalState.status,
-                                        category: finalState.category,
-                                        updatedAt: new Date(),
-                                    },
-                                },
-                            );
-                        controller.enqueue(
-                            event(
-                                "run:completed",
-                                RunCompletedSchema.parse({
-                                    runId,
-                                    status: finalState.status,
-                                    outputs: Object.keys(finalState.agentOutputs),
-                                }),
-                            ),
-                        );
-                    }
-                    controller.close();
-                } catch (error) {
-                    const message = error instanceof Error ? error.message : "Run failed";
-                    await db
-                        .collection("runs")
-                        .updateOne(
-                            { userId, conversationId: id, runId },
-                            {
-                                $set: {
-                                    status: "failed",
-                                    error: message,
-                                    updatedAt: new Date(),
-                                },
-                            },
-                        );
-                    controller.enqueue(
-                        event("error", { error: { code: "RUN_FAILED", message } }),
-                    );
-                    controller.close();
-                }
-            },
+        const db = await getMongoDb();
+        const runs = db.collection("runs");
+        let runId: string;
+        let resume = false;
+
+        if (input.runId && input.category) {
+            const run = await runs.findOne({ userId, conversationId, runId: input.runId, status: "awaiting_category" });
+            if (!run) return conflict(typeof conversation.activeRunId === "string" ? conversation.activeRunId : undefined);
+            const claimed = await runs.updateOne(
+                { _id: run._id, userId, status: "awaiting_category" },
+                { $set: { status: "running", updatedAt: new Date() } },
+            );
+            if (claimed.modifiedCount !== 1) return conflict(input.runId);
+            const conversationLock = await db.collection("conversations").updateOne(
+                { _id: conversation._id, userId, activeRunId: input.runId },
+                { $set: { status: "running", updatedAt: new Date() } },
+            );
+            if (conversationLock.modifiedCount !== 1) {
+                await runs.updateOne(
+                    { _id: run._id, userId, status: "running" },
+                    { $set: { status: "awaiting_category", updatedAt: new Date() } },
+                );
+                return conflict(typeof conversation.activeRunId === "string" ? conversation.activeRunId : undefined);
+            }
+            runId = input.runId;
+            resume = true;
+        } else {
+            runId = randomUUID();
+            const claimed = await db.collection("conversations").updateOne(
+                {
+                    _id: conversation._id,
+                    userId,
+                    status: { $nin: ["running", "awaiting_category"] },
+                    $or: [{ activeRunId: { $exists: false } }, { activeRunId: null }],
+                },
+                { $set: { activeRunId: runId, status: "running", updatedAt: new Date() } },
+            );
+            if (claimed.modifiedCount !== 1) {
+                const current = await getConversation(userId, conversationId);
+                return conflict(typeof current?.activeRunId === "string" ? current.activeRunId : undefined);
+            }
+            try {
+                await runs.insertOne({
+                    userId,
+                    conversationId,
+                    runId,
+                    status: "running",
+                    lastEventId: 0,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                });
+            } catch (error) {
+                await db.collection("conversations").updateOne(
+                    { _id: conversation._id, userId, activeRunId: runId },
+                    { $set: { status: conversation.status, updatedAt: new Date() }, $unset: { activeRunId: "" } },
+                );
+                throw error;
+            }
+        }
+
+        // The custom Node server owns this process beyond the HTTP response lifetime.
+        // The stream endpoint below only reads persisted events and never runs the graph.
+        void executeRun({
+            userId,
+            conversationId,
+            runId,
+            ...(input.category ? { category: input.category } : {}),
+            ...(input.outputLanguage ? { outputLanguage: input.outputLanguage } : {}),
+            resume,
         });
-        return new Response(stream, {
-            headers: {
-                "content-type": "text/event-stream; charset=utf-8",
-                "cache-control": "no-cache, no-transform",
-                connection: "keep-alive",
-                "x-run-id": runId,
-            },
-        });
+        return NextResponse.json({ runId, status: "running" }, { status: 202 });
     } catch (error) {
         return jsonError(error);
     }

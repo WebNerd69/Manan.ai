@@ -3,8 +3,12 @@ import { z } from "zod";
 export const UiMessageSchema = z.object({ text: z.string(), tone: z.enum(["info", "warning", "success", "error"]).default("info") });
 export const SessionReadySchema = z.object({ sessionId: z.string(), message: UiMessageSchema });
 export const SessionResumedSchema = z.object({ sessionId: z.string(), lastSeq: z.number().int().min(-1) });
+export const SessionReconnectingSchema = z.object({ sessionId: z.string(), message: UiMessageSchema });
+export const SessionUpstreamReadySchema = z.object({ sessionId: z.string(), message: UiMessageSchema });
+export const TranscriptionErrorSchema = z.object({ code: z.string(), message: z.string() });
+export const TranscriptionWarningSchema = z.object({ sessionId: z.string(), code: z.string(), message: z.string() });
 export const AudioAckSchema = z.object({ sessionId: z.string(), seq: z.number().int().nonnegative() });
-export const SessionStartSchema = z.object({ sessionId: z.string().trim().min(1).max(128) });
+export const SessionStartSchema = z.object({ sessionId: z.string().trim().min(1).max(128), languageCodes: z.array(z.string().max(12)).max(12).optional(), keyterms: z.array(z.string().trim().min(1).max(50)).max(100).optional() });
 export const SessionResumeRequestSchema = SessionStartSchema.extend({ lastSeq: z.number().int().min(-1) });
 export const AudioChunkSchema = SessionStartSchema.extend({
   seq: z.number().int().nonnegative(),
@@ -25,6 +29,10 @@ export const ChatSourcesSchema = z.object({ sources: z.array(z.object({ conversa
 export const SocketEventSchemas = {
   "session:ready": SessionReadySchema,
   "session:resumed": SessionResumedSchema,
+  "session:reconnecting": SessionReconnectingSchema,
+  "session:upstream-ready": SessionUpstreamReadySchema,
+  "transcription:error": TranscriptionErrorSchema,
+  "transcription:warning": TranscriptionWarningSchema,
   "audio:ack": AudioAckSchema,
   "transcript:partial": TranscriptPartialSchema,
   "transcript:final": TranscriptFinalSchema,

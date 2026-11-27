@@ -32,6 +32,9 @@ async function ensureMongoIndexes(db: Db): Promise<void> {
         "conversations",
         "transcripts",
         "runs",
+        "runEvents",
+        "transcriptionJobs",
+        "userSettings",
         "outputs",
         "tasks",
         "reminders",
@@ -45,4 +48,10 @@ async function ensureMongoIndexes(db: Db): Promise<void> {
     await db
         .collection("reminders")
         .createIndex({ userId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+    await db.collection("runEvents").createIndex(
+        { userId: 1, conversationId: 1, runId: 1, eventId: 1 },
+        { unique: true },
+    );
+    await db.collection("transcriptionJobs").createIndex({ userId: 1, jobId: 1 }, { unique: true });
+    await db.collection("userSettings").createIndex({ userId: 1 }, { unique: true });
 }

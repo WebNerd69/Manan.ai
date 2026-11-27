@@ -1,121 +1,263 @@
-# Codebase Architecture Guide
+# Manan AI Codebase Architecture Guide
 
-This guide is for agents and engineers entering the repository. It describes the current implementation, its boundaries, and the normal request and audio flows. The product is backend-first; `app/agents/listener/microphoneListener.ts` is a browser-side integration helper, not a UI.
+This guide describes the repository as it exists now. It is intended to help another engineer or coding agent find the right layer, understand current request flows, and avoid treating planned behavior as implemented behavior. The authoritative workflow topology remains `app/graphs/main.graph.ts`, `app/graphs/agentNodeRegistry.ts`, `app/graphs/nodeNames.ts`, `app/graphs/state.ts`, and `app/docs/assumptions.md`.
 
-## Runtime and boundaries
+## At a glance
 
-- `app/api/**/route.ts` handles HTTP input/output. Routes validate request bodies, call Clerk auth, delegate to services, and format errors.
-- `app/services/` contains application behavior. It coordinates repositories and integrations but should not instantiate vendor SDK clients.
-- `app/repositories/` owns MongoDB collection operations and user-scoped queries.
-- `app/setups/` owns vendor clients and bootstrap code. Add new SDK clients here, then expose a typed getter or adapter to services/server code.
-- `app/agents/` contains per-node LangGraph components and their prompts/schemas. Shared model invocation lives in `agents/shared/runAgent.ts`.
-- `app/graphs/` defines graph state, node identity, registry, and orchestration. Graph topology is the source of execution order and retry behavior.
-- `app/server/server.ts` is the persistent Node process that runs Next and attaches Socket.IO. `app/scripts/start.ts` sets production mode before importing it.
-- `app/config/` validates environment variables and selects Gemini model IDs. `app/types/` contains shared Zod contracts, events, errors, logging, and retry helpers.
+Manan AI is a Next.js App Router application with a TypeScript backend and a growing client application. A custom Node process in `app/server/server.ts` serves Next.js and Socket.IO on the same origin. The authenticated user records speech through a browser mic helper, the server proxies audio to AssemblyAI, the transcript is stored in MongoDB, and a LangGraph run produces category-specific outputs. Outputs are also indexed in Redis Iris LangCache for App Context retrieval. Chat and reminders are separate backend use cases.
 
-Keep the direction of dependencies: routes → services → repositories/setups; graph → agents → shared services/setups. SDK construction stays in `setups/`.
+The repository has a root `app/` directory. **Do not create `src/app/`**: Next.js routing is in root `app/`; `src/` contains frontend components, hooks, providers, types, and utilities. The browser talks to the application over same-origin HTTP, SSE, or Socket.IO. Client code must not import server-only setup, repository, service, or vendor SDK modules. The exception is the explicitly browser-side microphone helper at `app/agents/listener/microphoneListener.ts`.
+
+## Runtime and dependency direction
+
+```text
+Browser pages (root app route groups)
+        │
+        ├── React UI: src/components
+        ├── state/data: src/hooks + src/providers
+        └── same-origin HTTP / SSE / Socket.IO
+                       │
+             app/api route handlers
+                       │
+             services and graph orchestration
+                 ┌─────┴──────────┐
+            repositories       setups/adapters
+                 │                  │
+             MongoDB       Clerk, AssemblyAI, Gemini,
+                           Redis Iris, Google, Tavily
+```
+
+- **Routes** (`app/api/**/route.ts`) parse and validate input, authenticate the Clerk user, scope access, delegate work, and format JSON/SSE responses.
+- **Services** (`app/services/`) implement use cases and coordinate persistence and integrations.
+- **Repositories** (`app/repositories/`) own MongoDB access and user-scoped queries.
+- **Setups** (`app/setups/`) own vendor clients, connection configuration, and adapters. Secrets stay server-side.
+- **Graph and agents** (`app/graphs/`, `app/agents/`) define the workflow and node implementations.
+- **Frontend** (`src/`) consumes only the app's HTTP/SSE/socket contracts. Keep client components free from server-only imports.
+
+Import aliases: `@/` resolves from the repository root (backend and app routes); `@src/` resolves to `src/` (frontend). Preserve both.
 
 ## File tree
+
+The tree lists implementation files and groups repeated agent folders by category. Each named agent directory generally contains `<agent>.agent.ts`, `<agent>.prompt.ts`, `<agent>.schema.ts`, `<agent>.test.ts`, and `index.ts`.
 
 ```text
 .
 ├── app/
+│   ├── (marketing)/page.tsx                  # public landing route
+│   ├── (auth)/sign-in/[[...sign-in]]/page.tsx
+│   ├── (auth)/sign-up/[[...sign-up]]/page.tsx
+│   ├── (app)/                                 # authenticated route group
+│   │   ├── layout.tsx, loading.tsx, error.tsx
+│   │   ├── dashboard/page.tsx
+│   │   ├── record/page.tsx
+│   │   ├── conversations/[id]/page.tsx
+│   │   ├── chat/page.tsx
+│   │   ├── reminders/page.tsx
+│   │   └── settings/page.tsx
+│   ├── api/
+│   │   ├── health/route.ts
+│   │   ├── conversations/route.ts
+│   │   ├── conversations/[id]/route.ts
+│   │   ├── conversations/[id]/outputs/route.ts
+│   │   ├── conversations/[id]/transcript/route.ts
+│   │   ├── conversations/[id]/run/{route.ts,stream/route.ts}
+│   │   ├── chatAgent/route.ts
+│   │   ├── appContext/search/route.ts
+│   │   ├── reminders/route.ts
+│   │   ├── reminders/[id]/undo/route.ts
+│   │   ├── calendar/connect/route.ts
+│   │   ├── calendar/callback/route.ts
+│   │   ├── transcription/capabilities/route.ts
+│   │   └── transcription/batch/{route.ts,[jobId]/route.ts}
 │   ├── agents/
-│   │   ├── brainstorming/{brainstorming,brainstormingManager,brainstormingMdMergerContextGen,brainstormingTechResearcher,similarProductsResearcher,suggestion,summaryGen}/
-│   │   ├── classroom/{classroom,classOverviewGen,classroomImportantDatesCollector,classroomManager,classroomMdMergerContextGen,classroomReminderSetter,flashcardGen,flowchartGen,graphGen,importantConceptsExplainer,infographicGenerator,lectureSummaryGen,mindmapGen,notesGen,relatedFormulaDerivationProvider,resourceGatherer,summarySynthesizer,textResourceResearch,videoResourceResearch}/
+│   │   ├── listener/microphoneListener.ts       # browser mic/socket helper
+│   │   ├── listener/listener/                   # transcript quality LangGraph node
+│   │   ├── shared/runAgent.ts                   # common agent execution
 │   │   ├── classifier/classifier/
 │   │   ├── contextRetrieval/{classroomContext,workMeetingContext}/
 │   │   ├── conversationAgent/
-│   │   ├── dayToDay/{dayToDayClassifier,dayToDayManager,dayToDayMdMergerContextGen,listMaker,medicineResearch,noteTaker,summarizer}/
-│   │   ├── listener/{listener/,microphoneListener.ts}
-│   │   ├── shared/runAgent.ts
-│   │   └── workMeeting/{meetingSummarizer,toDoListGen,workMeeting,workMeetingImportantDatesCollector,workMeetingManager,workMeetingMdMergerContextGen,workMeetingReminderSetter,workMeetingTechResearcher}/
-│   ├── api/
-│   │   ├── appContext/search/route.ts
-│   │   ├── calendar/{connect,callback}/route.ts
-│   │   ├── chatAgent/route.ts
-│   │   ├── conversations/route.ts
-│   │   ├── conversations/[id]/{route.ts,outputs/route.ts,run/route.ts,transcript/route.ts}
-│   │   ├── health/route.ts
-│   │   └── reminders/{route.ts,[id]/undo/route.ts}
-│   ├── config/{env.config.ts,models.config.ts}
-│   ├── docs/{api.md,architecture.md,assumptions.md,events.md,open-questions.md}
-│   ├── graphs/{agentNodeRegistry.ts,main.graph.ts,nodeNames.ts,state.ts}
+│   │   ├── classroom/{classroom,classroomManager,classroomMdMergerContextGen,
+│   │   │   classOverviewGen,classroomImportantDatesCollector,classroomReminderSetter,
+│   │   │   flashcardGen,flowchartGen,graphGen,importantConceptsExplainer,
+│   │   │   infographicGenerator,lectureSummaryGen,mindmapGen,notesGen,
+│   │   │   relatedFormulaDerivationProvider,resourceGatherer,summarySynthesizer,
+│   │   │   textResourceResearch,videoResourceResearch}/
+│   │   ├── workMeeting/{workMeeting,workMeetingManager,workMeetingMdMergerContextGen,
+│   │   │   meetingSummarizer,toDoListGen,workMeetingImportantDatesCollector,
+│   │   │   workMeetingReminderSetter,workMeetingTechResearcher}/
+│   │   ├── brainstorming/{brainstorming,brainstormingManager,
+│   │   │   brainstormingMdMergerContextGen,brainstormingTechResearcher,
+│   │   │   similarProductsResearcher,suggestion,summaryGen}/
+│   │   └── dayToDay/{dayToDayClassifier,dayToDayManager,dayToDayMdMergerContextGen,
+│   │       listMaker,medicineResearch,noteTaker,summarizer}/
+│   ├── graphs/{main.graph.ts,agentNodeRegistry.ts,nodeNames.ts,state.ts}
+│   ├── services/
+│   │   ├── appContext/appContext.service.ts
+│   │   ├── calendar/{calendarOAuth.service.ts,tokenCrypto.service.ts}
+│   │   ├── conversations/conversations.service.ts
+│   │   ├── runs/{runExecution.service.ts,runEvents.service.ts}
+│   │   ├── transcription/assemblyaiBatch.service.ts
+│   │   ├── reminders/reminders.service.ts
+│   │   └── http/response.service.ts
 │   ├── repositories/{conversations.repository.ts,outputs.repository.ts}
-│   ├── scripts/{generateAgentScaffold.ts,runGraph.ts,start.ts}
-│   ├── server/server.ts
-│   ├── services/{appContext,calendar,conversations,http,reminders}/
-│   ├── setups/{auth,cache,calendar,db,graph,llm,memory,realtime,transcription,webSearch}/
-│   ├── tests/{fixtures/transcripts,unit}/
-│   └── types/{events.ts,lib/{errors,logger,retry}.ts}
-├── .env.example
-├── next.config.ts
+│   ├── setups/
+│   │   ├── auth/clerk.setup.ts
+│   │   ├── db/mongodb.setup.ts
+│   │   ├── graph/langgraphCheckpointer.setup.ts
+│   │   ├── llm/gemini.setup.ts
+│   │   ├── transcription/assemblyai.setup.ts
+│   │   ├── realtime/socketio.setup.ts
+│   │   ├── cache/redisIrisLangCache.setup.ts
+│   │   ├── memory/redisIrisAgentMemory.setup.ts
+│   │   ├── calendar/googleCalendar.setup.ts
+│   │   └── webSearch/tavily.setup.ts
+│   ├── server/server.ts                      # custom Next + Socket.IO server
+│   ├── scripts/{start.ts,runGraph.ts,generateAgentScaffold.ts}
+│   ├── config/{env.config.ts,models.config.ts}
+│   ├── types/events.ts
+│   ├── types/lib/{errors.ts,logger.ts,retry.ts}
+│   ├── tests/unit/{reminders.test.ts,state.test.ts,tenantIsolation.test.ts}
+│   ├── tests/fixtures/transcripts/*.txt
+│   ├── docs/{api.md,architecture.md,assumptions.md,codebase-guide.md,events.md,frontend.md,changes-frontend-phase.md,open-questions.md}
+│   ├── layout.tsx                             # root document and providers
+│   └── manifest.ts
+├── src/
+│   ├── components/
+│   │   ├── ui/{button.tsx,card.tsx}
+│   │   ├── layout/{AppShell.tsx,PageHeader.tsx}
+│   │   ├── conversations/Dashboard.tsx
+│   │   ├── recording/Recorder.tsx
+│   │   ├── outputs/{ConversationWorkspace.tsx,MarkdownView.tsx}
+│   │   ├── chat/ChatPage.tsx
+│   │   ├── reminders/RemindersPage.tsx
+│   │   ├── settings/SettingsPage.tsx
+│   │   └── feedback/OfflineBanner.tsx
+│   ├── hooks/{useCapabilities.ts,useConversations.ts}
+│   ├── lib/{apiClient.ts,copy.ts,utils.ts}
+│   ├── providers/AppProviders.tsx
+│   ├── styles/globals.css
+│   └── types/client.ts
+├── public/icon.svg
+├── proxy.ts                                 # Clerk route protection
+├── components.json                          # shadcn/ui generator configuration
 ├── package.json
-├── proxy.ts
+├── next.config.ts
+├── postcss.config.mjs
 ├── tsconfig.json
 └── vitest.config.ts
 ```
 
-Each agent folder normally has `<name>.agent.ts`, `<name>.prompt.ts`, `<name>.schema.ts`, `<name>.test.ts`, and `index.ts`. The listener is intentionally different: mic capture is in `microphoneListener.ts`; `listener.agent.ts` computes transcript quality and does not call a model.
+`node_modules/`, `.next/`, lockfiles, and local environment files are omitted. The file tree is a navigational overview; use `rg --files app src` for the exact current inventory.
 
-## Main flows
+## Frontend routing and component map
+
+Root `app/layout.tsx` owns the document, Clerk provider, global styles, metadata, and `src/providers/AppProviders`. `app/(app)/layout.tsx` is the authenticated shell boundary and renders `src/components/layout/AppShell`. Route pages are intentionally thin wrappers around page components in `src/components/`.
+
+| Route | Page implementation | Current responsibility |
+| --- | --- | --- |
+| `/` | `app/(marketing)/page.tsx` | Public landing page and signed-in redirect |
+| `/sign-in`, `/sign-up` | `app/(auth)/**/page.tsx` | Clerk auth widgets |
+| `/dashboard` | `src/components/conversations/Dashboard.tsx` | Query and display conversations |
+| `/record` | `src/components/recording/Recorder.tsx` | Live mic capture, transcript draft, conversation creation and run start |
+| `/conversations/[id]` | `src/components/outputs/ConversationWorkspace.tsx` | Conversation detail and output rendering |
+| `/chat` | `src/components/chat/ChatPage.tsx` | Chat surface (check implementation before extending streaming behavior) |
+| `/reminders` | `src/components/reminders/RemindersPage.tsx` | Reminder list surface |
+| `/settings` | `src/components/settings/SettingsPage.tsx` | User preference surface |
+
+`src/lib/apiClient.ts` is the same-origin fetch wrapper and normalizes API failures. `src/types/client.ts` holds client-facing Zod schemas/types. `src/hooks/useConversations.ts` and `useCapabilities.ts` own conversation and transcription capability queries. `src/providers/AppProviders.tsx` configures React Query, theme handling, and toast notifications. `src/components/outputs/MarkdownView.tsx` renders markdown with GFM/math plugins and does not enable raw HTML.
+
+The frontend is an initial implementation, not the full requested feature set. Do not infer that chat streaming/history, run replay, batch audio transcription, settings persistence, or every category-specific visualization is complete merely because its route or surface exists. Check the corresponding route/component and `app/docs/open-questions.md` before building on it.
+
+## Backend areas
+
+### API routes
+
+| Path | Purpose |
+| --- | --- |
+| `app/api/health/route.ts` | Liveness/health response; public |
+| `app/api/conversations/route.ts` | List and create user-scoped conversations |
+| `app/api/conversations/[id]/route.ts` | Read one conversation |
+| `app/api/conversations/[id]/outputs/route.ts` | Read persisted graph outputs |
+| `app/api/conversations/[id]/transcript/route.ts` | Edit transcript |
+| `app/api/conversations/[id]/run/route.ts` | Atomically start/resume a background LangGraph run; returns JSON `202` or `409` |
+| `app/api/conversations/[id]/run/stream/route.ts` | Authenticated SSE subscription/replay using `Last-Event-ID` |
+| `app/api/chatAgent/route.ts` | Stream chat tokens and source citations |
+| `app/api/appContext/search/route.ts` | Search the user's App Context |
+| `app/api/reminders/route.ts` | List reminders |
+| `app/api/reminders/[id]/undo/route.ts` | Undo a reminder action |
+| `app/api/calendar/connect/route.ts`, `callback/route.ts` | Google Calendar OAuth flow |
+| `app/api/transcription/capabilities/route.ts` | Report configured transcription capability metadata |
+
+Use `app/docs/api.md` for request examples and `app/types/events.ts` plus `app/docs/events.md` for wire-level event schemas.
+
+### Data and integrations
+
+- MongoDB stores user-scoped conversation, transcript, output, run, reminder, chat, and related application records. The LangGraph Mongo checkpointer stores graph state. Confirm collection usage and schema at the service/repository before changing persistence.
+- Redis Iris LangCache indexes completed output markdown for retrieval. Redis Iris Agent Memory stores conversation/chat memory. Validate ownership in MongoDB before exposing retrieved context.
+- AssemblyAI credentials and connection are server-side in `app/setups/transcription/assemblyai.setup.ts`; `app/server/server.ts` owns the socket event relay. Never expose the AssemblyAI key or connect to AssemblyAI from the browser.
+- Clerk identity is obtained through `app/setups/auth/clerk.setup.ts` for routes and `proxy.ts` for request protection. Resource queries use the authenticated `userId`; clients must not submit an authoritative user ID.
+- Gemini, Tavily, and Google Calendar adapters live under their respective `app/setups/` folders. Calendar OAuth token encryption/flow is in `app/services/calendar/`.
+
+## Important execution flows
 
 ### Microphone to transcript
 
-1. A browser caller invokes `startMicrophoneListener` with the app URL, Clerk token, and unique session ID.
-2. The helper asks for mic permission, captures mono audio, resamples to 16 kHz, converts to signed 16-bit little-endian PCM, and emits 800-sample (50 ms) chunks.
-3. Socket.IO authenticates the handshake with Clerk in `setups/realtime/socketio.setup.ts`. The namespace is `/transcription`.
-4. `server/server.ts` validates each event, keys sessions by authenticated user plus session ID, and forwards binary audio to `setups/transcription/assemblyai.setup.ts`.
-5. AssemblyAI Streaming v3 `Turn` messages are converted into `transcript:partial` events with word timestamps/confidence. On stop, `transcript:final` includes transcript text, segments, and quality. The caller can submit that text and segments to `POST /api/conversations`.
-6. `audio:ack`, `session:resume`, and `session:resumed` provide ordered-chunk acknowledgement and reconnection recovery. Disconnected sessions are closed after a short grace period.
+1. The browser-side `startMicrophoneListener` helper in `app/agents/listener/microphoneListener.ts` requests the device microphone and connects to Socket.IO namespace `/transcription`.
+2. The helper captures mono audio, resamples it to 16 kHz PCM16, and sends 50 ms binary chunks. It emits lifecycle messages and receives transcript and acknowledgement events defined in `app/types/events.ts`.
+3. Socket.IO auth and namespace setup are in `app/setups/realtime/socketio.setup.ts`. The custom server in `app/server/server.ts` validates and associates events with the Clerk user/session.
+4. Server forwards audio to AssemblyAI through `app/setups/transcription/assemblyai.setup.ts`. If an upstream stream closes, it reconnects with capped backoff and buffers/replays unacknowledged chunks. Global turn IDs and word times are offset by the new stream's starting audio sequence; `session:reconnecting` / `session:upstream-ready` report connection state.
+5. `Recorder.tsx` displays the transcript draft. On processing, it POSTs the transcript to `/api/conversations`, then starts `/api/conversations/[id]/run`.
 
-The AssemblyAI key is server-only (`ASSEMBLYAI_API_KEY`). Do not connect to AssemblyAI directly from browser code or expose that key. Event shapes are in `app/types/events.ts`; the wire contract is explained in `app/docs/events.md`.
+The listener is **not a LangChain/LangGraph node**. `app/agents/listener/listener/` is a distinct graph node that evaluates transcript sufficiency/quality. Keep those responsibilities separate. Capture now uses `public/audio-capture.worklet.js` through `AudioWorkletNode`; the TypeScript helper resamples the received float frames and frames them into 800-sample/50 ms PCM16 chunks. Preserve the 16 kHz, mono, PCM16 socket contract when changing capture.
 
-### HTTP conversation to graph output
+### Conversation to graph output
 
-1. A Clerk-authenticated caller creates a conversation through `POST /api/conversations`. Transcript text, language, and optional timestamped segments are saved through `services/conversations` and `repositories/conversations.repository.ts`.
-2. `POST /api/conversations/[id]/run` validates ownership, creates/resumes a run, and streams LangGraph progress as SSE.
-3. `graphs/main.graph.ts` runs the transcript-quality listener, classifier, then the selected category branch. It uses MongoDB checkpoints from `setups/graph/langgraphCheckpointer.setup.ts`.
-4. Model-backed nodes use `setups/llm/gemini.setup.ts` through shared agent execution. Research nodes use Tavily. Managers can loop over their diagram-defined work up to `MANAGER_MAX_RETRIES`.
-5. Outputs are persisted by the output repository. Category merger/synthesis nodes save final markdown and add it to Redis Iris LangCache through `services/appContext`.
-6. The caller reads conversation details or node outputs through the corresponding GET routes.
+1. Conversation routes authenticate via Clerk and delegate to `services/conversations/conversations.service.ts` and `repositories/conversations.repository.ts`.
+2. `POST /api/conversations/[id]/run` atomically claims `activeRunId` on the conversation and returns `202`; a second active request receives `409`. It starts detached graph execution and uses run ID as part of the LangGraph `thread_id`.
+3. `app/graphs/main.graph.ts` composes the workflow from registered node functions in `agentNodeRegistry.ts`. `nodeNames.ts` supplies stable IDs; `state.ts` defines graph state and reducers. Checkpoint integration is in `setups/graph/langgraphCheckpointer.setup.ts`.
+4. Category manager nodes execute category-specific work and merger/synthesis nodes persist final outputs. Output persistence belongs to the output repository and App Context service.
 
-### Chat and reminders
+**Reliability note:** run execution is independent of the GET SSE subscriber. Compact events are persisted to the MongoDB `runEvents` collection with a per-run monotonic `eventId`; `GET .../run/stream` replays events after `Last-Event-ID` and closes at a terminal or category-interrupt state. Execution still depends on the custom Node process being available (this is not a separate durable worker queue).
 
-- `/api/chatAgent` delegates to the conversation agent. Chat retrieves user-scoped App Context, uses Redis Iris Agent Memory for session memory, and persists chat records in MongoDB.
-- Reminder services derive deterministic idempotency keys, store pending/created reminder records, and call Google Calendar setup methods. OAuth token handling and encryption live in `services/calendar`.
+### Chat, App Context, reminders
 
-## Folder responsibilities
+- `app/api/chatAgent/route.ts` loads user-scoped App Context results and Mongo chat history, reads Redis memory, streams tokens from `conversationAgent`, emits sources, then stores the exchange and memory. It may save a note to App Context when requested. It is a POST SSE stream, not a history API.
+- `app/services/appContext/appContext.service.ts` mediates indexing/search in Redis Iris LangCache.
+- `app/services/reminders/reminders.service.ts` coordinates reminder state and Calendar actions; repositories or Mongo access in that service should remain scoped to the authenticated user.
+- Calendar connection uses `/api/calendar/connect` and `/api/calendar/callback`; credentials and crypto stay in the server layers.
 
-| Path | What belongs here |
-| --- | --- |
-| `app/api` | Thin route handlers, request schemas, auth, status codes, SSE/JSON shaping |
-| `app/services` | Use cases and integration orchestration |
-| `app/repositories` | Mongo reads/writes, indexes, and ownership filters |
-| `app/setups` | Lazy SDK clients, transport adapters, environment-backed connection settings |
-| `app/agents` | One component per graph node; prompt, structured response schema, and node function |
-| `app/graphs` | State reducers, node registry, conditional routing, retries, checkpoint compilation |
-| `app/config` | Zod environment validation and model selection |
-| `app/types` | Shared event/request contracts and infrastructure helpers |
-| `app/tests` | Unit tests and transcript fixtures; fixtures are inputs, never fake model outputs |
-| `app/docs` | API, event, workflow assumptions, architecture, and integration notes |
+## Graph and agents
 
-## Where to change things
+The four categories are `classroom`, `workMeeting`, `brainstorming`, and `dayToDay`. Each agent directory normally has:
 
-- Add or edit a node: update its agent component, `graphs/nodeNames.ts`, and `graphs/agentNodeRegistry.ts`; then update `graphs/main.graph.ts` if topology changes.
-- Add a route: create a `route.ts` under `app/api`, validate at the edge, authorize the user, and delegate to a service.
-- Add a vendor integration: put client creation in `app/setups/<vendor>/`; keep secrets in `.env.example` as names only and validate them in `config/env.config.ts`.
-- Change an event: update its Zod schema in `app/types/events.ts` and document direction/payload in `app/docs/events.md`.
-- Change the graph's PDF interpretation: update `app/docs/assumptions.md` as well as the actual graph edges.
-- Regenerate agent boilerplate: use the TypeScript script `npm run generate:agents`; it skips generating a model-backed listener.
+- `*.agent.ts`: node logic and model/tool invocation.
+- `*.prompt.ts`: system/user prompt content.
+- `*.schema.ts`: structured output validation.
+- `*.test.ts`: node behavior tests.
+- `index.ts`: exported node/function where present.
+
+`app/agents/shared/runAgent.ts` centralizes common execution concerns. `app/graphs/agentNodeRegistry.ts` maps stable node IDs to implementations; graph topology/routing belongs to `main.graph.ts`, not the frontend. **Do not add, remove, merge, or reorder nodes/edges when implementing client features.** `app/docs/assumptions.md` resolves interpretation of the workflow PDF; update it only with a corresponding intentional workflow change.
+
+## Conventions for changes
+
+1. Read `app/docs/api.md`, `events.md`, `assumptions.md`, `architecture.md`, and `open-questions.md` before modifying a contract or graph behavior.
+2. Validate request/response boundaries with Zod. Keep event schema and event documentation synchronized.
+3. Keep route handlers thin. Put application behavior in services, Mongo queries in repositories, and SDK clients in setups.
+4. Apply Clerk authentication and user scope server-side. Do not trust a client-provided user ID.
+5. Keep browser modules under `src/`, except for the legacy browser-side microphone helper in `app/agents/listener/microphoneListener.ts`. Do not import Node APIs, database clients, services, or vendor SDKs into client components.
+6. Change schemas together with UI types and API docs. If client types must mirror server schemas, add or update a drift check.
+7. Preserve audio wire framing and graph topology unless the task explicitly changes them.
 
 ## Local commands
 
-- `npm run dev`: custom Next + Socket.IO server in development.
-- `npm start`: custom server in production mode; build first with `npm run build`.
-- `npm run typecheck`: strict TypeScript check.
-- `npm test`: Vitest unit suite.
-- `npm run run:graph -- classroom`: invoke the real graph against a fixture (also accepts `workMeeting`, `brainstorming`, or `dayToDay`; external credentials are required).
-- `npm run generate:agents`: regenerate agent scaffolds and graph registry.
+| Command | Action |
+| --- | --- |
+| `npm run dev` | Start custom Next.js + Socket.IO server in development |
+| `npm run build` | Build Next.js for production |
+| `npm start` | Start custom server in production; build first |
+| `npm run typecheck` | Run strict TypeScript check |
+| `npm test` | Run Vitest suite |
+| `npm run run:graph -- classroom` | Run real graph against a fixture; external services/credentials are required |
+| `npm run generate:agents` | Generate agent scaffolds and update agent registry |
 
-Read `app/docs/assumptions.md` before changing category edges; the drawn PDF relationships override ambiguous prose. Read `app/docs/open-questions.md` before changing Redis provisioning assumptions.
+Transcript fixtures under `app/tests/fixtures/transcripts/` are test inputs, not mocked AI outputs. Follow `app/docs/open-questions.md` for unresolved integration and provisioning decisions.
