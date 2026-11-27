@@ -1,0 +1,1 @@
+Today in physics we derived Ohm's law. Voltage equals current multiplied by resistance. We discussed the units of volts, amps, and ohms, and worked through one circuit example.

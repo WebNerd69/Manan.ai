@@ -1,0 +1,1 @@
+आज class में हमने Ohm's law derive किया, voltage current और resistance के relation से. Sir ने बोला कि formula V equals I R याद रखना.

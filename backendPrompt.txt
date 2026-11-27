@@ -1,0 +1,344 @@
+0. Role and mission
+
+You are a senior TypeScript backend engineer and agentic-AI architect. Build the backend only of Manan AI, a multi-agent system that listens to live conversations, transcribes them, classifies them (Classroom, Work Meeting, Brainstorming, Day-to-Day), runs a category-specific LangGraph pipeline, stores every finished markdown output in "App context", and exposes a context-aware chat agent.
+
+Study the attached workflow PDF first. Read the architecture diagram, every sticky note, both arrow legends ("redo work" and "adding / retrieving context") and the technology table. The PDF is the source of truth for nodes and connections. Where it is ambiguous, preserve the drawn relationship, do not invent an unsupported one, and record your reading in docs/assumptions.md.
+
+1. Non-negotiables
+Backend only for now. Build no UI. Frontend work happens later, so design clean API and event contracts it can plug into (§11, §7.3).
+Component-based architecture. Every endpoint, service, setup, agent, graph and repository is a small, self-contained component in its own folder or file (§4).
+Every agent in the diagram is its own LangGraph node. Never merge agents, never replace the graph with a sequential pipeline, and never skip a node. The registry in §8.2 lists all 45 nodes.
+Models: only Google Gemini, through LangChain and LangGraph (§3.2). No other LLM provider anywhere.
+All setup and bootstrap code lives in a dedicated setups/ folder with named sub-folders (§5). Nothing outside setups/ may instantiate an SDK client.
+Real integrations and real model calls. No hardcoded or mocked AI responses. Sample transcripts are test inputs, not fake outputs.
+Strict TypeScript (no any), Zod validation at every boundary, typed errors, and no secrets in code.
+2. Reading the workflow (verify against the PDF)
+
+Entry. The listener node listens to the conversation and generates the transcript. The classifier node classifies the transcript into four categories: Classroom, Work meeting, Brainstorming, Day to day.
+
+Per-category pattern. Each category has a head agent that fans out into "Parallel tasks". The parallel outputs go to a manager agent, which says "if the output is not satisfactory it tells the agent to redo everything". This is the dashed "redo work" arrow. When satisfactory, the output goes to an md merger / context gen agent, and the finished md is added to App context (embedded for RAG), the purple "adding context" arrow. The purple "retrieving context" arrows come from the "classroom context" and "work meeting context" nodes into their category's agents. Brainstorming and Day-to-Day have no such retrieval nodes, so do not add any.
+
+App context is Redis Iris LangCache. Every finished md from every category is stored there. A context-aware conversation agent sits beside App context with a two-way add/retrieve loop.
+
+Classroom (classroom agent → three parallel groups):
+
+notes gen agent → class overview gen, lecture summary gen, related formula/derivation provider, important concepts explainer
+infographic generator agent → mindmap gen, flashcard gen, flowchart gen, graph gen
+resource gatherer agent → video resource research, text resource research
+important dates collector → reminder setter (Google Calendar)
+The manager loop is drawn on the notes gen group. The three groups then join into the summary synthesizer agent, which feeds App context. My reading is that the notes group passes manager → md merger / context gen → synthesizer, while the infographic and resource outputs flow into the synthesizer directly. Verify this on the PDF and implement exactly what is drawn.
+
+Work Meeting (work meeting agent → parallel):
+
+meeting summarizer agent
+to-do list gen agent → tech researcher agent (reads the tasks)
+important dates collector (deadlines) → reminder setter (deadline reminders)
+Then manager → md merger / context gen.
+
+Brainstorming (brainstorming agent → parallel):
+
+summary gen agent
+tech researcher agent
+similar products researcher agent → suggestion agent
+Then manager → md merger / context gen.
+
+Day-to-Day (day to day classifier agent routes to doctor's appointment, medical shop, economic; the exact arrow-to-agent assignment is ambiguous):
+
+summarizer, note taker, medicine research and list maker agents
+Then manager → md merger / context gen.
+My reading: doctor's appointment runs summarizer ∥ (note taker → medicine research). Medical shop runs note taker → medicine research. Economic runs list maker. Verify on the PDF. If the arrows differ, follow the PDF. Store the choice as subCategory in state and route with conditional edges.
+
+Repeated shapes are distinct nodes. Several agents appear more than once: tech researcher (Work Meeting and Brainstorming), important dates collector and reminder setter (Classroom and Work Meeting), manager and md merger (×4). Build each as a reusable component with a category-specific prompt, but give each diagram occurrence its own node ID.
+
+3. Stack and model policy
+3.1 Technologies (only these)
+Next.js (App Router, TypeScript) for the API. Socket.IO needs a persistent process, so use a custom server (server/server.ts) that attaches Socket.IO to Next.
+Clerk for auth: REST routes via Clerk server helpers, Socket.IO via token verification in the handshake.
+MongoDB for users, conversations, transcripts, runs, outputs, tasks, reminders, chats and the LangGraph checkpointer.
+LangChain for the chat agent. LangGraph (JS) for the multi-agent graph.
+Redis Iris Agent Memory for session memory. Redis Iris LangCache for App context (vectorised context of generated notes, meeting summaries, brainstorming summaries and so on).
+Wispr API for transcription. Socket.IO for live transcription streaming.
+Google Calendar for reminders.
+Tavily for all web research (§5).
+Follow each vendor's current official documentation for its SDK or REST contract. If Redis Iris or Wispr documentation is unclear, wrap the service behind an interface and write the open question in docs/open-questions.md. Do not substitute another vendor.
+3.2 Gemini models (the only allowed LLMs)
+
+Use the LangChain Google GenAI integration (@langchain/google-genai, ChatGoogleGenerativeAI) with exactly two models, selected by env var in config/models.config.ts:
+
+Tier	Env var	Default model ID	Use for
+smart	GEMINI_MODEL_SMART	gemini-3.5-flash	Heavy generation, reasoning, review
+fast	GEMINI_MODEL_FAST	gemini-3.1-flash-lite	Classification and extraction
+Tier assignment (nodes → tier):
+fast: classifier node, day to day classifier, both important dates collectors, note taker, list maker, to-do list gen, and the "context gen" half of every md merger.
+smart: every summarizer or generator, formula provider, concepts explainer, mindmap/flashcard/flowchart/graph gens, all researchers' synthesis steps, suggestion, summary synthesizer, all manager agents, and the conversation agent.
+Fallback: on repeated 429/5xx from smart, fall back to fast for that call and log it.
+Retries use exponential backoff. Leave temperature at the model default unless the docs advise otherwise.
+Use withStructuredOutput with Zod schemas wherever output is structured.
+Do not add any other LLM provider or embedding provider. If an embedding step is unavoidable, rely on whatever Iris LangCache does server-side. If that is impossible, document the gap in docs/open-questions.md and stop.
+4. Component architecture
+text
+/
+├─ app/
+│  └─ api/
+│     ├─ health/route.ts
+│     ├─ conversations/route.ts                 # POST create, GET list
+│     ├─ conversations/[id]/route.ts            # GET detail (+outputs)
+│     ├─ conversations/[id]/transcript/route.ts # PATCH correct misheard text
+│     ├─ conversations/[id]/run/route.ts        # POST start/resume graph (SSE)
+│     ├─ conversations/[id]/outputs/route.ts    # GET outputs by agent node
+│     ├─ chatAgent/route.ts                     # POST streaming chat
+│     ├─ appContext/search/route.ts             # POST semantic retrieval
+│     ├─ reminders/route.ts                     # GET, POST undo/confirm
+│     └─ calendar/                              # connect + oauth callback routes
+├─ server/server.ts                              # custom server: Next + Socket.IO
+├─ setups/                                       # ALL client/bootstrap code
+│  ├─ llm/gemini.setup.ts
+│  ├─ db/mongodb.setup.ts
+│  ├─ auth/clerk.setup.ts
+│  ├─ memory/redisIrisAgentMemory.setup.ts
+│  ├─ cache/redisIrisLangCache.setup.ts
+│  ├─ transcription/wispr.setup.ts
+│  ├─ realtime/socketio.setup.ts
+│  ├─ calendar/googleCalendar.setup.ts
+│  ├─ webSearch/tavily.setup.ts
+│  └─ graph/langgraphCheckpointer.setup.ts
+├─ services/                                     # business logic; consumes setups
+│  ├─ transcription/  ├─ classification/  ├─ appContext/  ├─ memory/
+│  ├─ webSearch/  ├─ reminders/  ├─ conversations/  ├─ chat/  └─ runs/
+├─ agents/                                       # one folder per agent component
+│  ├─ listener/ ├─ classifier/
+│  ├─ classroom/{classroomAgent,notesGen,classOverviewGen,lectureSummaryGen,
+│  │             relatedFormulaDerivationProvider,importantConceptsExplainer,
+│  │             infographicGenerator,mindmapGen,flashcardGen,flowchartGen,graphGen,
+│  │             resourceGatherer,videoResourceResearch,textResourceResearch,
+│  │             importantDatesCollector,reminderSetter,summarySynthesizer,
+│  │             managerAgent,mdMerger}/
+│  ├─ workMeeting/{workMeetingAgent,meetingSummarizer,toDoListGen,techResearcher,
+│  │               importantDatesCollector,reminderSetter,managerAgent,mdMerger}/
+│  ├─ brainstorming/{brainstormingAgent,summaryGen,techResearcher,
+│  │                 similarProductsResearcher,suggestion,managerAgent,mdMerger}/
+│  ├─ dayToDay/{dayToDayClassifier,summarizer,noteTaker,medicineResearch,
+│  │            listMaker,managerAgent,mdMerger}/
+│  ├─ contextRetrieval/{classroomContext,workMeetingContext}/
+│  ├─ conversationAgent/                         # LangChain chat agent
+│  └─ shared/{managerAgent.base.ts,mdMerger.base.ts,datesCollector.base.ts,reminderSetter.base.ts,techResearcher.base.ts}
+├─ graphs/
+│  ├─ nodeNames.ts  ├─ state.ts  ├─ main.graph.ts
+│  └─ {classroom,workMeeting,brainstorming,dayToDay}/<category>.graph.ts
+├─ repositories/                                 # Mongo access, one per collection
+├─ config/{env.config.ts,models.config.ts,thresholds.config.ts}
+├─ types/  ├─ lib/{errors.ts,logger.ts,retry.ts}
+├─ scripts/runGraph.ts
+├─ tests/{unit,integration,fixtures/transcripts}/
+└─ docs/{api.md,events.md,assumptions.md,open-questions.md,architecture.md}
+
+Component rules:
+
+Each agent folder contains <name>.agent.ts, <name>.prompt.ts, <name>.schema.ts, <name>.test.ts and index.ts.
+Dependency direction: app/api → services → setups, and graphs → agents → services. Agents get models only through setups/llm and never import vendor SDKs.
+Setups export lazily initialised singletons, cached on globalThis for Next hot reload. Route handlers are thin: validate, authorise, delegate to a service, shape the response.
+Next route handlers are route.ts files. Use .ts unless JSX is needed.
+5. Setups
+
+Each *.setup.ts validates its env vars (via config/env.config.ts), exposes a typed getter, and fails fast with a clear message when misconfigured.
+
+gemini.setup.ts: getModel('smart' | 'fast', options) returns a configured ChatGoogleGenerativeAI, with fallback and retry wrappers.
+mongodb.setup.ts: a cached client plus index creation.
+clerk.setup.ts: requireUser(req) for REST and verifySocketToken(token) for Socket.IO.
+redisIrisAgentMemory.setup.ts: session memory keyed by sessionId/threadId.
+redisIrisLangCache.setup.ts: add and search entries with per-user scoping (§7.5).
+wispr.setup.ts: a streaming transcription client.
+socketio.setup.ts: namespaces and auth middleware.
+googleCalendar.setup.ts: OAuth client, per-user token refresh, and event insert/update/delete.
+tavily.setup.ts: search with includeDomains support.
+langgraphCheckpointer.setup.ts: a MongoDB-backed LangGraph checkpointer. Use thread_id = conversationId:runId.
+6. Users, languages and voice flow
+6.1 Users and languages
+Users: students recording lectures, professionals in meetings, makers brainstorming, and everyday users logging doctor visits, pharmacy trips and money matters.
+Speech: English, Hindi and Bengali, plus code-mixed speech (Hinglish/Banglish), with regional Indian-English accents. One or many speakers, with no speaker labels required.
+Transcripts stay verbatim. Never auto-translate or "clean" code-mixed text. Generated outputs use outputLanguage (user setting, default English) and preserve names, technical terms and quoted phrases.
+Store language, detectedLanguages[] and the user's timezone on the conversation. Resolve relative dates ("by Friday") against recordedAt in that timezone.
+6.2 Voice flow contract
+
+The future client drives these steps. Build the backend events and messages now. The ui strings are in the payload so the frontend can render them without logic.
+
+#	User says or does	Backend event or API	Product says or shows (ui.message)
+1	Taps Record	Socket session:start → session:ready	"Tell everyone they're being recorded." / "Listening…"
+2	Speaks, e.g. "Today we derive Ohm's law" (class), "Ravi will send the deck Friday" (meeting), "What if it worked offline?" (brainstorm), "Take it twice daily" (doctor)	audio:chunk (seq, ~250 ms) → transcript:partial (words with confidence)	Live captions within ~1 s; words under 0.6 confidence flagged lowConfidence
+3	Taps Stop	session:stop → transcript:final (text, language, quality)	Editable transcript with detected language
+4	Confirms	POST /run → classification:result	"Looks like Classroom (92%)" with override; below 0.6 → classification:needs_category
+5	Waits	graph:node-status (node, status, attempt)	Per-node progress and retry badges
+6	Reviews	run:completed, reminders:created	Outputs per agent; "Reminder set: Fri 5 PM" with undo token
+7	Asks "What did the doctor say about timing?"	POST /api/chatAgent	Answer citing the source conversation
+7. Voice and transcription backend
+7.1 Transcription pipeline
+Socket.IO namespace /transcription, authenticated with the Clerk token. Chunks carry sessionId, seq, audio bytes and an optional level.
+services/transcription pipes chunks to Wispr, emits transcript:partial, and persists segments (text, start/end, per-word confidence, language) to Mongo as they arrive.
+Reconnect: the server keeps a per-session buffer. session:resume {lastSeq} replays or continues without data loss.
+7.2 Listener node
+
+The listener node is the graph entry. It loads the finalised transcript for the conversation, computes quality metrics (wordCount, avgConfidence, lowConfidenceSpans, detectedLanguages, noiseSuspected), and writes them to state.
+
+For backend testing without audio, POST /api/conversations also accepts a text transcript. The listener node still runs on it as the entry point.
+
+7.3 Events
+
+Document every Socket.IO and SSE event with a Zod payload in types/events.ts and docs/events.md.
+
+7.4 Transcript correction
+
+PATCH /api/conversations/[id]/transcript accepts edits, sets transcriptEdited, and bumps the transcript version. A new run can then be started via /run.
+
+7.5 App context
+App context = Redis Iris LangCache. Every finished md goes in: each md merger output, the classroom summary synthesizer output, and any chat-saved note. Entry shape:
+
+{ userId, conversationId, category, sourceNode, kind, title, markdown, contextSummary, language, createdAt }
+
+contextSummary is generated by the md merger's "context gen" step.
+
+Mongo outputs is the source of truth. LangCache is the retrieval index, and retrieval results are hydrated from Mongo by id.
+Multi-tenant isolation: every add and search is scoped by userId through LangCache attributes or per-user namespaces, whichever the service supports. A cross-user leak is a release blocker, so write a test for it.
+8. LangGraph implementation
+8.1 State (graphs/state.ts, Annotation with reducers)
+userId, conversationId, runId, outputLanguage, userTimezone, recordedAt
+transcript { text, segments, language, quality }
+category, categoryConfidence, categoryOverride?, subCategory? (doctorsAppointment | medicalShop | economic)
+retrievedContext[]
+agentOutputs: Record<nodeId, AgentOutput>, with a merge-by-key reducer that can reset a category's keys on redo
+managerVerdicts, managerFeedback, retryCount (each per category)
+mergedMarkdown (per category), finalMarkdown
+reminders[], tasks[], flags[] (append reducers)
+status: running | awaiting_category | needs_review | completed | failed | insufficient_transcript
+
+AgentOutput = { nodeId, title, markdown, structured?, language, flags[], sources[], attempt }. A flag has the shape { type: 'verify' | 'research_unavailable' | 'low_confidence' | 'not_mentioned', text, reason }.
+
+8.2 Node registry (graphs/nodeNames.ts, 45 nodes, all distinct)
+Entry (2): listenerNode, classifierNode
+Context (2): classroomContextNode, workMeetingContextNode
+Classroom (19):
+classroomAgent
+notesGenAgent, classOverviewGenAgent, lectureSummaryGenAgent, relatedFormulaDerivationProviderAgent, importantConceptsExplainerAgent
+infographicGeneratorAgent, mindmapGenAgent, flashcardGenAgent, flowchartGenAgent, graphGenAgent
+resourceGathererAgent, videoResourceResearchAgent, textResourceResearchAgent
+classroomImportantDatesCollectorAgent, classroomReminderSetterAgent
+classroomManagerAgent, classroomMdMergerContextGenAgent, summarySynthesizerAgent
+Work Meeting (8): workMeetingAgent, meetingSummarizerAgent, toDoListGenAgent, workMeetingTechResearcherAgent, workMeetingImportantDatesCollectorAgent, workMeetingReminderSetterAgent, workMeetingManagerAgent, workMeetingMdMergerContextGenAgent
+Brainstorming (7): brainstormingAgent, summaryGenAgent, brainstormingTechResearcherAgent, similarProductsResearcherAgent, suggestionAgent, brainstormingManagerAgent, brainstormingMdMergerContextGenAgent
+Day-to-Day (7): dayToDayClassifierAgent, summarizerAgent, noteTakerAgent, medicineResearchAgent, listMakerAgent, dayToDayManagerAgent, dayToDayMdMergerContextGenAgent
+8.3 Edges
+START → listenerNode → classifierNode. A conditional edge then routes to the category's context node (Classroom or Work Meeting) or directly to the head agent (Brainstorming and Day-to-Day).
+Context nodes query App context for this user and category (for example earlier lectures of the same subject or earlier meetings) and write retrievedContext. The head agent forwards it to its branches.
+Parallel fan-out and fan-in use multiple outgoing edges or Send. Dependent pairs are sequential inside a parallel branch: to-do list gen → tech researcher, dates collector → reminder setter, similar products researcher → suggestion, note taker → medicine research.
+Head agents (classroomAgent, notesGenAgent, infographicGeneratorAgent, resourceGathererAgent, workMeetingAgent, brainstormingAgent, dayToDayClassifierAgent) are real nodes. Their job is to receive transcript plus context, prepare branch inputs and fan out. They do not duplicate their children's work.
+Manager loop (all four categories):
+The manager reviews the combined output of its branch group against a rubric: required sections present (copied from §9), fidelity to the transcript (no invention), correct output language, "Not mentioned" used for gaps, and valid structured outputs.
+Verdict (structured): { satisfactory, issues[{nodeId, problem}], redoInstructions }.
+satisfactory → md merger. Otherwise the "redo work" conditional edge returns to the category's fan-out. All branch agents redo everything, reading managerFeedback, and retryCount increments.
+At MANAGER_MAX_RETRIES (default 2), proceed with status: needs_review and the needsReview flag set on outputs.
+Redo must be idempotent for side effects (§12).
+md merger / context gen agents: assemble branch markdown deterministically in code (stable heading order). Then the fast model writes the short contextSummary. The result is saved to Mongo and added to App context.
+Classroom: per §2. The summary synthesizer (smart) merges the notes md, infographic outputs, resource outputs and reminder results into the final classroom md and adds it to App context.
+Checkpointing: compile with the Mongo checkpointer. Every node writes progress, so runs are resumable.
+Human-in-the-loop: if categoryConfidence < CLASSIFIER_MIN_CONFIDENCE (0.6) and no categoryOverride, call LangGraph interrupt with the candidate categories. Resume through POST /run with { category } using Command({ resume }).
+Streaming: emit node start, end and retry events (via the stream API) over SSE and Socket.IO (graph:node-status).
+9. Agent output specifications
+
+Each agent writes markdown with exactly these headings (copied from the diagram's notes), plus the structured JSON where noted. Prompts must instruct: use only the transcript and retrieved context, write "Not mentioned" for missing items, never fabricate, and flag medicine names, dosages, dates and numbers with verify.
+
+Classroom
+
+classOverviewGen: Subject name; Lecture number and date; Topics covered; Main objective of the lecture; What I should know after studying it.
+lectureSummaryGen: everything taught, in the professor's sequence. Per topic: What is it? (simple definition); Why does it matter?; How does it work?; Example (practical or numerical); Key takeaway (the one thing to remember).
+relatedFormulaDerivationProvider: all formulas taught; meaning of every variable; when to use each; step-by-step derivations (if taught); one solved numerical example; important conditions and assumptions.
+importantConceptsExplainer: important definitions; difficult concepts in simpler words; easily confused concepts compared side by side; important rules, properties and principles; connections between concepts.
+mindmapGen: a nested node tree as JSON plus an outline.
+flashcardGen: an array of {topic, question, answer}, quiz-style.
+flowchartGen: nodes and edges as JSON, only if the topic needs it; otherwise skipped with a reason.
+graphGen: a chart spec (equation or data, domain, axis labels), only if required; otherwise skipped.
+videoResourceResearch: topic-wise best videos via Tavily restricted to youtube.com, with titles and URLs.
+textResourceResearch: textual resources per topic (title, URL, why useful).
+importantDatesCollector: {title, dateISO, type, sourceQuote, ambiguous}. reminderSetter: creates Google Calendar reminders.
+
+Work Meeting
+
+meetingSummarizer: Meeting overview; Important decisions; Important details mentioned; Team updates; Follow-up actions; Things to remember; Personalized summary.
+toDoListGen: extracts tasks and saves {task, owner?, due?} to Mongo tasks. techResearcher: reads the tasks and researches useful technologies, guides and resources online.
+importantDatesCollector (deadlines) → reminderSetter (deadline reminders on Google Calendar).
+
+Brainstorming
+
+summaryGen: Core idea and overview; Ideas discussed; Decisions made; Problems and challenges identified; Technologies to be used; Questions and unresolved thoughts; Personalised summary; Alternate approaches explored.
+techResearcher: researches the idea and suggests tech (modules and libraries, hardware, apps) with documentation links.
+similarProductsResearcher: similar products, their limitations, pros and cons.
+suggestion: reads that research and suggests how to make the idea stand out.
+
+Day-to-Day
+
+summarizer: summary of the entire conversation; prescribed tests; symptoms; reports; medicine timing.
+noteTaker: names of medicines; timing of the medicines; prescribed tests.
+medicineResearch: researches medicines online and says what they are for, and always ends with "Confirm with your doctor or pharmacist."
+listMaker: a buying and selling item list.
+10. Failure handling (implement and test each)
+Situation	Backend behaviour	Product message
+Noise (noiseSuspected or avg confidence < 0.5 for ~5 s)	Keep transcribing, mark [inaudible] gaps, set quality: low, still run	"Too noisy; move closer."
+Accents and misheard words	Flag spans under 0.6 as lowConfidence. Allow transcript PATCH and a re-run. Always flag medicine names, dates, numbers as verify	Amber words, tap to correct
+Mixed languages	Keep the transcript verbatim, detect languages, generate in outputLanguage, preserve names and terms	Language chips
+Under 30 words	End the run with insufficient_transcript, no model calls	"Not enough speech captured. Try again."
+Classifier confidence < 0.6	interrupt, then resume with the chosen category	"Which is this?"
+Missing info	"Not mentioned", never invented	
+Tavily or Gemini failure	Retry with backoff, Gemini fallback tier, else output with research_unavailable and empty sources	"Research unavailable" badge
+Manager retries exhausted	Proceed with needsReview	"Needs review"
+Socket drop	Buffer, session:resume	"Reconnecting…"
+Calendar not connected	Save reminders as pending_auth, return needsCalendarAuth and the connect URL. Flush on connect	"Connect Google Calendar"
+11. API surface
+
+All routes are Clerk-protected and user-scoped, with Zod-validated requests and { error: { code, message } } errors.
+
+POST /api/conversations creates a conversation (text transcript or a sessionId). GET lists. GET /[id] returns the conversation with status. GET /[id]/outputs returns outputs grouped by node.
+PATCH /[id]/transcript corrects the transcript.
+POST /[id]/run starts or resumes a run ({ category?, outputLanguage? }) and streams SSE events.
+POST /api/chatAgent takes { message, sessionId, conversationId? } and streams tokens plus sources.
+POST /api/appContext/search takes { query, category?, topK }.
+GET /api/reminders, POST /api/reminders/[id]/undo.
+GET /api/calendar/connect and the OAuth callback.
+Document everything in docs/api.md with curl examples.
+12. Reminders and Google Calendar
+Reminder setters create events with a deterministic idempotency key (hash(conversationId + title + dateISO)), so manager redo loops never duplicate events. Store eventId in Mongo.
+Ambiguous dates (no year, or a relative date that can't be resolved) are created as pending and flagged ambiguous. Undo deletes the calendar event.
+13. Conversation agent (LangChain)
+A context-aware chat agent on the smart tier, with tools retrieveAppContext (LangCache, user-scoped) and saveToAppContext (adds a finished md only when the user explicitly asks).
+Redis Iris Agent Memory holds session memory. Persist messages in Mongo chats.
+Answers cite their source conversation and output. If nothing relevant is retrieved, say so rather than guessing.
+14. Data model (Mongo)
+
+users, conversations, transcripts (segments, words, confidence, version), runs, outputs (nodeId, category, markdown, structured, flags, attempt, needsReview), tasks, reminders (eventId, status, idempotencyKey), chats, calendarCredentials (encrypted tokens). Create indexes on userId and conversationId, and use unique indexes where idempotency is needed.
+
+15. Config and env
+
+Provide .env.example covering: Gemini key; GEMINI_MODEL_SMART and GEMINI_MODEL_FAST; Clerk keys; MONGODB_URI; Redis Iris Agent Memory and LangCache credentials; Wispr key; Google OAuth client; Tavily key; MANAGER_MAX_RETRIES; CLASSIFIER_MIN_CONFIDENCE; MIN_TRANSCRIPT_WORDS. config/env.config.ts validates all of it with Zod at boot.
+
+16. Testing and scripts
+scripts/runGraph.ts runs the full graph on a fixture transcript with real model calls and prints per-node outputs.
+Fixtures: one transcript for each of the six scenarios (classroom, work meeting, brainstorming, doctor's appointment, medical shop, economic), plus a Hinglish code-mixed sample and a noisy, low-confidence sample.
+Unit tests cover state reducers, routing and conditional edges, quality gating, date resolution, idempotency keys and tenant isolation. Integration tests run against real services behind env flags.
+17. Build order and acceptance
+Scaffold, config, errors and logger.
+All setups/ plus the health route.
+Repositories and the Mongo schema.
+Socket.IO and Wispr transcription, then the listener node.
+Classifier, interrupt/resume and main.graph.ts.
+Brainstorming, Work Meeting, Day-to-Day, then Classroom, each with its manager loop and md merger.
+App context add/retrieve and the context nodes.
+Reminders and Google Calendar.
+Conversation agent.
+Failure handling, tests and docs.
+
+Done when: every one of the 45 nodes executes in a real run; the redo loop demonstrably triggers and terminates; every finished md is retrievable from App context for its owner only; reminders are idempotent; only Gemini models are called; and no UI code exists.
+
+Three choices in there are worth a look:
+
+3.1 Flash model: I mapped "3.1 flash" to gemini-3.1-flash-lite. The 3.1-generation Flash tier Google lists is Flash-Lite, with the model ID gemini-3.1-flash-lite. For 3.5, the model ID is gemini-3.5-flash. Both are env vars, so change them in one line if you meant a different 3.1 model. 
+google
+google
+Setups folder: I put all setups in a separate setups/ folder, as you asked later, rather than services/webSearch/tavily.setup.ts as in your sample tree.
+Tavily and route files: I kept Tavily from your example for web research, and used route.ts instead of route.tsx since route handlers don't need JSX

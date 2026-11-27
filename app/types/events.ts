@@ -1,0 +1,41 @@
+import { z } from "zod";
+
+export const UiMessageSchema = z.object({ text: z.string(), tone: z.enum(["info", "warning", "success", "error"]).default("info") });
+export const SessionReadySchema = z.object({ sessionId: z.string(), message: UiMessageSchema });
+export const SessionResumedSchema = z.object({ sessionId: z.string(), lastSeq: z.number().int().min(-1) });
+export const AudioAckSchema = z.object({ sessionId: z.string(), seq: z.number().int().nonnegative() });
+export const SessionStartSchema = z.object({ sessionId: z.string().trim().min(1).max(128) });
+export const SessionResumeRequestSchema = SessionStartSchema.extend({ lastSeq: z.number().int().min(-1) });
+export const AudioChunkSchema = SessionStartSchema.extend({
+  seq: z.number().int().nonnegative(),
+  audio: z.instanceof(Uint8Array).refine((chunk) => chunk.byteLength > 0 && chunk.byteLength <= 64_000),
+});
+export const SessionStopSchema = SessionStartSchema;
+export const TranscriptSegmentSchema = z.object({ text: z.string(), startMs: z.number().nonnegative(), endMs: z.number().nonnegative(), confidence: z.number().min(0).max(1).optional() });
+export const TranscriptPartialSchema = z.object({ sessionId: z.string(), seq: z.number().int().nonnegative(), text: z.string(), segments: z.array(TranscriptSegmentSchema).default([]), confidence: z.number().min(0).max(1).optional(), lowConfidence: z.boolean().default(false), language: z.string().optional() });
+export const TranscriptFinalSchema = z.object({ sessionId: z.string(), text: z.string(), segments: z.array(TranscriptSegmentSchema).default([]), language: z.string().optional(), quality: z.enum(["good", "low"]) });
+export const ClassificationResultSchema = z.object({ category: z.enum(["classroom", "workMeeting", "brainstorming", "dayToDay"]), confidence: z.number().min(0).max(1), message: UiMessageSchema });
+export const ClassificationNeedsCategorySchema = z.object({ candidates: z.array(z.string()), confidence: z.number().min(0).max(1), message: UiMessageSchema });
+export const GraphNodeStatusSchema = z.object({ node: z.string(), status: z.enum(["started", "completed", "retrying", "failed"]), attempt: z.number().int().positive() });
+export const RunCompletedSchema = z.object({ runId: z.string(), status: z.enum(["completed", "needs_review", "insufficient_transcript"]), outputs: z.array(z.string()) });
+export const ReminderCreatedSchema = z.object({ reminderId: z.string(), title: z.string(), status: z.string(), undoToken: z.string().optional() });
+export const ChatTokenSchema = z.object({ token: z.string() });
+export const ChatSourcesSchema = z.object({ sources: z.array(z.object({ conversationId: z.string(), outputId: z.string(), title: z.string() })) });
+
+export const SocketEventSchemas = {
+  "session:ready": SessionReadySchema,
+  "session:resumed": SessionResumedSchema,
+  "audio:ack": AudioAckSchema,
+  "transcript:partial": TranscriptPartialSchema,
+  "transcript:final": TranscriptFinalSchema,
+  "graph:node-status": GraphNodeStatusSchema,
+  "reminders:created": ReminderCreatedSchema,
+} as const;
+export const SseEventSchemas = {
+  "classification:result": ClassificationResultSchema,
+  "classification:needs_category": ClassificationNeedsCategorySchema,
+  "graph:node-status": GraphNodeStatusSchema,
+  "run:completed": RunCompletedSchema,
+  "chat:token": ChatTokenSchema,
+  "chat:sources": ChatSourcesSchema,
+} as const;

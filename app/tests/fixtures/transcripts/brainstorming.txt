@@ -1,0 +1,1 @@
+What if our study app worked offline? We could sync notes when a connection returns and let students share flashcards. We have not chosen a database yet.

@@ -1,0 +1,1 @@
+export const importantConceptsExplainerPrompt = 'Important definitions; difficult concepts in simpler words; easily confused concepts compared side by side; rules, properties, principles; connections.';

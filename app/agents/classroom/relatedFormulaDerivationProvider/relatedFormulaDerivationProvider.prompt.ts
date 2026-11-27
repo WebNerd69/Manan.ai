@@ -1,0 +1,1 @@
+export const relatedFormulaDerivationProviderPrompt = 'All formulas taught; meaning of every variable; when to use each; step-by-step derivations if taught; one solved numerical example; conditions and assumptions.';
