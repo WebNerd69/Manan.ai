@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { loadEnvConfig } from "@next/env";
 import { AudioChunkSchema, SessionResumeRequestSchema, SessionStartSchema, SessionStopSchema, type TranscriptSegmentSchema } from "@/app/types/events";
@@ -311,7 +312,17 @@ async function main(): Promise<void> {
         });
     });
 
-    server.listen(env.PORT, "0.0.0.0", () => logger.info("Manan AI server listening", { port: env.PORT, dev }));
+    server.listen(env.PORT, "0.0.0.0", () => {
+        const localUrls = [
+            `http://localhost:${env.PORT}`,
+            ...Object.values(networkInterfaces()).flatMap((interfaces) =>
+                (interfaces ?? [])
+                    .filter((address) => address.family === "IPv4" && !address.internal)
+                    .map((address) => `http://${address.address}:${env.PORT}`),
+            ),
+        ];
+        logger.info("Manan AI server listening", { urls: [...new Set(localUrls)], dev });
+    });
 }
 
 void main().catch((error: unknown) => {
