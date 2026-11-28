@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/setups/auth/clerk.setup";
+import { createHash } from "node:crypto";
 import { getMongoDb } from "@/setups/db/mongodb.setup";
 import {
     readSessionMemory,
@@ -15,6 +16,7 @@ import { ObjectId } from "mongodb";
 import { streamConversationAnswer } from "@/agents/conversationAgent/conversationAgent.agent";
 import { getConversation } from "@/repositories/conversations.repository";
 import { NotFoundError } from "@/types/lib/errors";
+import { logger } from "@/types/lib/logger";
 
 const ChatRequestSchema = z.object({
     message: z.string().min(1).max(10_000),
@@ -31,9 +33,20 @@ export async function POST(request: Request) {
         const userId = await requireUser();
         const input = ChatRequestSchema.parse(await request.json());
         if (input.conversationId && !(await getConversation(userId, input.conversationId))) throw new NotFoundError("Conversation not found");
-        const memorySessionId = `${userId}:${input.sessionId}`;
+        // Redis Agent Memory rejects ':' in session IDs. Hashing also keeps the
+        // provider identifier stable without coupling it to Clerk's ID format.
+        const memorySessionId = createHash("sha256")
+            .update(`${userId}\u0000${input.sessionId}`)
+            .digest("hex");
         const contexts = await searchAppContext(userId, input.message, 6);
-        const memory = await readSessionMemory(memorySessionId);
+        let memory: unknown[] = [];
+        try {
+            memory = await readSessionMemory(memorySessionId);
+        } catch (error) {
+            logger.warn("Chat memory read failed; continuing without session memory", {
+                message: error instanceof Error ? error.message : String(error),
+            });
+        }
         const mongo = await getMongoDb();
         const history = await mongo
             .collection("chats")
@@ -91,18 +104,14 @@ export async function POST(request: Request) {
                             createdAt: new Date(),
                         },
                     ]);
-                    await appendSessionMemory(
-                        memorySessionId,
-                        userId,
-                        "USER",
-                        input.message,
-                    );
-                    await appendSessionMemory(
-                        memorySessionId,
-                        userId,
-                        "ASSISTANT",
-                        answer,
-                    );
+                    try {
+                        await appendSessionMemory(memorySessionId, userId, "USER", input.message);
+                        await appendSessionMemory(memorySessionId, userId, "ASSISTANT", answer);
+                    } catch (error) {
+                        logger.warn("Chat memory write failed; chat remains saved in MongoDB", {
+                            message: error instanceof Error ? error.message : String(error),
+                        });
+                    }
                     if (
                         /\b(save|add)\b.{0,30}\b(note|context|app context)\b/i.test(
                             input.message,
@@ -150,6 +159,9 @@ export async function POST(request: Request) {
             },
         });
     } catch (error) {
+        logger.error("Chat request could not start", {
+            message: error instanceof Error ? error.message : String(error),
+        });
         return jsonError(error);
     }
 }

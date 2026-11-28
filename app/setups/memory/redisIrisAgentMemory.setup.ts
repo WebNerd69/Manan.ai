@@ -30,6 +30,9 @@ export async function readSessionMemory(sessionId: string): Promise<unknown[]> {
         `${target.url}/sessions/${encodeURIComponent(sessionId)}`,
         { headers: { authorization: `Bearer ${target.token}` } },
     );
+    // A newly-created local chat has no corresponding Redis session yet.
+    // That is an expected empty-memory state, not an integration failure.
+    if (response.status === 404) return [];
     if (!response.ok)
         throw new Error(
             `Redis Iris Agent Memory read failed (${response.status}); verify vendor API contract`,

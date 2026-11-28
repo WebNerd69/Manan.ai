@@ -57,6 +57,12 @@ export async function executeAgentNode(nodeId: NodeName, specialty: string, stat
   return { agentOutputs: { [nodeId]: record } };
 }
 
+/** Mark a terminal graph node complete after its output has been persisted. */
+export async function executeFinalAgentNode(nodeId: NodeName, specialty: string, state: MainStateType, structuredSchema?: z.ZodType): Promise<AgentNodeResult> {
+  const result = await executeAgentNode(nodeId, specialty, state, structuredSchema);
+  return { ...result, status: state.status === "needs_review" ? "needs_review" : "completed" };
+}
+
 export async function executeResearchNode(nodeId: NodeName, specialty: string, state: MainStateType, includeDomains: string[] = []): Promise<AgentNodeResult> {
   let results: Awaited<ReturnType<typeof searchTavily>> = [];
   let unavailable = false;

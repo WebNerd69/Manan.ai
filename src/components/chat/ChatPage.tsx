@@ -76,17 +76,17 @@ export function ChatPage() {
   const history = sessions.data?.sessions ?? [];
   const currentMessages = messages.data ?? [];
 
-  return <div className="mx-auto max-w-6xl p-4 py-6 sm:p-8">
+  return <div className="mx-auto flex h-[calc(100dvh-4rem)] max-w-6xl flex-col overflow-hidden p-4 sm:p-8">
     <PageHeader title="Chat" description="Ask questions across the notes saved in your App context." action={<div className="flex gap-2"><Button variant="outline" onClick={newChat}><Plus className="size-4" /> New chat</Button>{chat.streaming && <Button variant="outline" onClick={() => { chat.cancel(); setPendingUserMessage(undefined); }}><Square className="size-4"/>Stop</Button>}</div>} />
-    <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-      <Card className="min-w-0"><CardContent className="flex gap-2 overflow-x-auto p-2 lg:flex-col lg:overflow-y-auto">
+    <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[220px_minmax(0,1fr)]">
+      <Card className="min-h-0 min-w-0 overflow-hidden"><CardContent className="flex gap-2 overflow-x-auto p-2 lg:flex-col lg:overflow-y-auto">
         {sessions.isPending ? <div className="h-16 w-full animate-pulse rounded bg-muted" /> : sessions.isError ? <div className="p-3 text-sm text-destructive">Couldn’t load chat history.</div> : history.length === 0 ? <p className="p-3 text-xs text-muted-foreground">Your saved chats will appear here.</p> : history.map((item) => <button key={item.sessionId} onClick={() => selectSession(item.sessionId)} className={`min-h-11 min-w-40 rounded-md px-3 py-2 text-left text-sm lg:min-w-0 ${item.sessionId === sessionId ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60"}`}><span className="block truncate">{item.lastMessage || "Conversation"}</span><span className="mt-1 block text-[11px]">{new Date(item.latestAt).toLocaleDateString()}</span></button>)}
       </CardContent></Card>
 
-      <Card className="flex min-h-[65dvh] min-w-0 flex-col sm:min-h-[70dvh]">
+      <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden">
         <CardContent className="flex min-h-0 flex-1 flex-col p-3 sm:p-5">
           <label className="mb-3 flex flex-wrap items-center gap-3 border-b pb-3 text-xs text-muted-foreground">Search scope<select aria-label="Conversation scope" className="h-10 min-w-48 rounded-md border bg-background px-3 text-sm text-foreground" value={scope} onChange={(event) => setScope(event.target.value)}><option value="">All conversations</option>{conversations.data?.map((item) => { const id = conversationId(item); return id ? <option key={id} value={id}>{item.title ?? item.transcript?.text?.split(/\s+/u).slice(0, 8).join(" ") ?? "Conversation"}</option> : null; })}</select></label>
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-5" aria-live="polite">
+          <div className="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain pb-5" aria-live="polite">
             {messages.isPending && sessionId && <div className="space-y-3"><div className="h-14 animate-pulse rounded-lg bg-muted" /><div className="h-20 animate-pulse rounded-lg bg-muted" /></div>}
             {messages.isError && <div className="rounded-lg border p-4 text-sm text-destructive">Couldn’t load messages for this chat. <button className="underline" onClick={() => void messages.refetch()}>Retry</button></div>}
             {!messages.isPending && !messages.isError && currentMessages.length === 0 && !pendingUserMessage && <div className="flex min-h-48 flex-col items-center justify-center gap-4 text-center"><p className="max-w-md text-sm text-muted-foreground">Ask about a class, meeting, brainstorm, or everyday conversation. Answers use saved App context.</p><div className="flex flex-wrap justify-center gap-2">{suggestions.map((suggestion) => <button key={suggestion} className="min-h-11 rounded-full border px-3 text-xs" onClick={() => setDraft(suggestion)}>{suggestion}</button>)}</div></div>}

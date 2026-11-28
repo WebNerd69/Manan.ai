@@ -7,7 +7,7 @@ import { ChatSourcesSchema, ChatTokenSchema } from "@/app/types/events";
 import { apiRequest } from "@src/lib/apiClient";
 import { readSseStream } from "@src/lib/sse";
 
-const ChatSessionsSchema = z.object({ sessions: z.array(z.object({ sessionId: z.string(), latestAt: z.union([z.string(), z.date()]), lastMessage: z.string().optional(), conversationId: z.string().optional(), messageCount: z.number().int() }).passthrough()) });
+const ChatSessionsSchema = z.object({ sessions: z.array(z.object({ sessionId: z.string(), latestAt: z.union([z.string(), z.date()]), lastMessage: z.string().optional(), conversationId: z.string().nullish(), messageCount: z.number().int() }).passthrough()) });
 const ChatMessagesSchema = z.object({ messages: z.array(z.object({ _id: z.unknown().optional(), sessionId: z.string(), role: z.enum(["user", "assistant"]), content: z.string(), sources: ChatSourcesSchema.shape.sources.optional(), createdAt: z.union([z.string(), z.date()]) }).passthrough()) });
 export const chatSessionsKey = ["chat-sessions"] as const;
 export const chatMessagesKey = (sessionId: string) => ["chat-messages", sessionId] as const;

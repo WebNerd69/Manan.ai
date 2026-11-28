@@ -58,7 +58,7 @@ export function ConversationWorkspace({ id }: { id: string }) {
   const runId = data?.activeRunId ?? data?.latestRunId;
   const run = useRunStream(id, runId, Boolean(runId));
   const orderedOutputs = useMemo(() => {
-    let categoryOutputs = outputs.data?.filter((item) => !data?.category || !item.category || item.category === data.category) ?? [];
+    let categoryOutputs = (outputs.data ?? []).filter((item) => !data?.category || !item.category || item.category === data.category);
     const subCategoryNodes = data?.subCategory ? dayToDayOutputs[data.subCategory] : undefined;
     if (data?.category === "dayToDay" && subCategoryNodes) categoryOutputs = categoryOutputs.filter((item) => subCategoryNodes.includes(item.nodeId));
     const order = categoryOutputOrder[data?.category ?? ""] ?? [];
@@ -85,8 +85,11 @@ export function ConversationWorkspace({ id }: { id: string }) {
   const awaitingCategory = data?.status === "awaiting_category" && !categoryChosen;
   const isRunning = data?.status === "running" || run.state === "connected" || run.state === "connecting";
 
-  if (conversation.isPending || outputs.isPending) return <div className="mx-auto max-w-5xl p-6"><div className="h-7 w-64 animate-pulse rounded bg-muted" /><div className="mt-6 h-60 animate-pulse rounded-xl bg-muted" /></div>;
-  if (conversation.isError || outputs.isError || !data) return <div className="mx-auto max-w-3xl p-6"><Card><CardContent className="p-6">Not found or you don’t have access.</CardContent></Card></div>;
+  if (conversation.isPending) return <div className="mx-auto max-w-5xl p-6"><div className="h-7 w-64 animate-pulse rounded bg-muted" /><div className="mt-6 h-60 animate-pulse rounded-xl bg-muted" /></div>;
+  if (conversation.isError || !data) {
+    const message = conversation.error instanceof Error ? conversation.error.message : "The conversation could not be loaded.";
+    return <div className="mx-auto max-w-3xl p-6"><Card><CardContent className="space-y-3 p-6"><p>{message}</p><Button variant="outline" onClick={() => void conversation.refetch()}>Try again</Button></CardContent></Card></div>;
+  }
 
   const download = () => {
     if (!selected) return;
@@ -165,6 +168,8 @@ export function ConversationWorkspace({ id }: { id: string }) {
       description={[data.category ?? "Unclassified", data.subCategory ? subCategoryLabels[data.subCategory] ?? data.subCategory : undefined, data.status ?? "created"].filter(Boolean).join(" · ")}
       action={<div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Copy Markdown" disabled={!selected} onClick={async () => { await navigator.clipboard.writeText(selected?.markdown ?? ""); toast.success("Copied"); }}><Copy className="size-4" /></Button><Button variant="outline" size="icon" aria-label="Download Markdown" disabled={!selected} onClick={download}><Download className="size-4" /></Button>{canRerun && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" aria-label="Open processing actions" disabled={rerunning}>{rerunning ? <LoaderCircle className="size-4 animate-spin"/> : <RotateCcw className="size-4"/>}<span className="hidden sm:inline">Re-run</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => void rerun()}>Re-run</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuLabel>Re-run as another category</DropdownMenuLabel>{categories.filter((category) => category.id !== data.category).map((category) => <DropdownMenuItem key={category.id} onSelect={() => void rerun(category.id)}>{category.label}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>}</div>}
     />
+
+    {outputs.isError && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-50"><span>{outputs.error instanceof Error ? `Outputs could not load: ${outputs.error.message}` : "Outputs could not load yet."}</span><Button variant="outline" size="sm" onClick={() => void outputs.refetch()}>Retry outputs</Button></div>}
 
     {runId && <Card className="mb-5"><CardContent className="p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
