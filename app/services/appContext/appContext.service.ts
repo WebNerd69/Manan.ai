@@ -34,17 +34,18 @@ export async function searchAppContext(userId: string, query: string, topK: numb
     });
     return searchMongoAppContext(db, userId, query, topK, category);
   }
-  if (hits.length === 0) return [];
+  if (hits.length === 0) return searchMongoAppContext(db, userId, query, topK, category);
   const ids = hits.map((hit) => hit.id);
   const rows = await db.collection("appContext").find({ id: { $in: ids }, userId }).toArray();
   const byId = new Map(rows.map((row) => [String(row.id), row]));
-  return hits.flatMap((hit): AppContextSearchResult[] => {
+  const results = hits.flatMap((hit): AppContextSearchResult[] => {
     const row = byId.get(hit.id);
     if (!row || row.userId !== userId) return [];
     const createdAt = row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt);
     const hydrated = LangCacheEntrySchema.parse({ ...row, createdAt });
     return [{ ...hydrated, score: hit.score }];
   });
+  return results.length > 0 ? results : searchMongoAppContext(db, userId, query, topK, category);
 }
 
 async function searchMongoAppContext(
