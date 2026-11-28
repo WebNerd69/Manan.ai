@@ -88,9 +88,15 @@ export async function searchLangCache(
     const responseSchema = z.union([
         z.object({ results: z.array(resultSchema) }),
         z.object({ entries: z.array(resultSchema) }),
+        // Redis Cloud's current LangCache data plane returns `data`.
+        z.object({ data: z.array(resultSchema) }),
     ]);
     const parsed = responseSchema.parse(await response.json());
-    const results = "results" in parsed ? parsed.results : parsed.entries;
+    const results = "results" in parsed
+        ? parsed.results
+        : "entries" in parsed
+            ? parsed.entries
+            : parsed.data;
     return results
         .flatMap((result) => {
             const contextId = result.attributes.contextId;

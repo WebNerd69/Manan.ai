@@ -20,7 +20,11 @@ export async function readSseStream(input: {
     },
     ...(input.body !== undefined ? { body: input.body } : {}),
   });
-  if (!response.ok) throw new Error(response.status === 401 ? "Sign in required." : "Could not attach to the run stream.");
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { error?: { message?: unknown } } | null;
+    const message = typeof payload?.error?.message === "string" ? payload.error.message : undefined;
+    throw new Error(response.status === 401 ? "Sign in required." : message ?? "Could not attach to the stream.");
+  }
   if (!response.body) throw new Error("The run stream has no response body.");
 
   const reader = response.body.getReader();
