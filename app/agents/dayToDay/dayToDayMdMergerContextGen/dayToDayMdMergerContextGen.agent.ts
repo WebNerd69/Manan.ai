@@ -1,7 +1,7 @@
-import { executeAgentNode } from "@/agents/shared/runAgent";
+import { executeFinalAgentNode } from "@/agents/shared/runAgent";
 import type { MainStateType, AgentNodeResult } from "@/graphs/state";
 import { dayToDayMdMergerContextGenPrompt } from "./dayToDayMdMergerContextGen.prompt";
 
 export function runDayToDayMdMergerContextGen(state: MainStateType): Promise<AgentNodeResult> {
-  return executeAgentNode("dayToDayMdMergerContextGenAgent", dayToDayMdMergerContextGenPrompt, state);
+  return executeFinalAgentNode("dayToDayMdMergerContextGenAgent", dayToDayMdMergerContextGenPrompt, state);
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getMongoDb } from "@/setups/db/mongodb.setup";
 import { addLangCacheEntry, LangCacheEntrySchema, searchLangCache, type LangCacheEntry } from "@/setups/cache/redisIrisLangCache.setup";
+import { logger } from "@/types/lib/logger";
 
 export type AppContextSearchResult = LangCacheEntry & { score: number };
 
@@ -9,7 +10,16 @@ export async function addToAppContext(entry: Omit<LangCacheEntry, "id">): Promis
   const complete: LangCacheEntry = { ...entry, id };
   const db = await getMongoDb();
   await db.collection("appContext").insertOne({ ...complete, createdAt: new Date(complete.createdAt) });
-  await addLangCacheEntry(complete);
+  try {
+    await addLangCacheEntry(complete);
+  } catch (error) {
+    // MongoDB is the source of truth. A cache outage or vendor contract error
+    // must not discard a completed conversation workflow.
+    logger.warn("App-context cache write failed; record remains in MongoDB", {
+      conversationId: complete.conversationId,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
   return id;
 }
 

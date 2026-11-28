@@ -1,7 +1,7 @@
-import { executeAgentNode } from "@/agents/shared/runAgent";
+import { executeFinalAgentNode } from "@/agents/shared/runAgent";
 import type { MainStateType, AgentNodeResult } from "@/graphs/state";
 import { workMeetingMdMergerContextGenPrompt } from "./workMeetingMdMergerContextGen.prompt";
 
 export function runWorkMeetingMdMergerContextGen(state: MainStateType): Promise<AgentNodeResult> {
-  return executeAgentNode("workMeetingMdMergerContextGenAgent", workMeetingMdMergerContextGenPrompt, state);
+  return executeFinalAgentNode("workMeetingMdMergerContextGenAgent", workMeetingMdMergerContextGenPrompt, state);
 }
