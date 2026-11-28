@@ -13,5 +13,5 @@ const notoBengali = Noto_Sans_Bengali({ subsets: ["bengali"], display: "swap", v
 const notoDevanagari = Noto_Sans_Devanagari({ subsets: ["devanagari"], display: "swap", variable: "--font-devanagari" });
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <ClerkProvider><html lang="en" className={`${geist.variable} ${notoBengali.variable} ${notoDevanagari.variable}`} suppressHydrationWarning><body><AppProviders>{children}</AppProviders></body></html></ClerkProvider>;
+  return <html lang="en" className={`${geist.variable} ${notoBengali.variable} ${notoDevanagari.variable}`} suppressHydrationWarning><body><ClerkProvider><AppProviders>{children}</AppProviders></ClerkProvider></body></html>;
 }
