@@ -44,4 +44,4 @@ Chat retrieves App Context and memory, streams an answer with source metadata, a
 
 ## Canonical architecture reference
 
-For the detailed tree, file ownership, route map, request flows, and contribution rules, read [`codebase-guide.md`](./codebase-guide.md). For endpoint and event payloads read [`api.md`](./api.md) and [`events.md`](./events.md). For graph interpretation, read [`assumptions.md`](./assumptions.md) before changing workflow behavior.
+For the detailed file tree, file ownership, route map, request flows, and agent inventory, read [`codebase-architecture.md`](./codebase-architecture.md). The [codebase guide](./codebase-guide.md) has additional engineering notes. For endpoint and event payloads read [`api.md`](./api.md) and [`events.md`](./events.md). For graph interpretation, read [`assumptions.md`](./assumptions.md) before changing workflow behavior.

@@ -36,16 +36,20 @@ export type MicrophoneListenerOptions = {
     clerkToken?: string;
     getToken?: () => Promise<string | null>;
     sessionId: string;
+    inputDeviceId?: string;
     languageCodes?: string[];
     keyterms?: string[];
+    onMediaStream?: (stream: MediaStream) => void;
+    onLevel?: (level: number) => void;
     onPartial?: (event: z.infer<typeof TranscriptPartialSchema>) => void;
     onFinal?: (event: z.infer<typeof TranscriptFinalSchema>) => void;
     onConnectionStatus?: (status: "connecting" | "connected" | "reconnecting") => void;
     onWarning?: (message: string) => void;
+    onAuthExpired?: () => void;
     onError?: (error: Error) => void;
 };
 
-export type MicrophoneListener = { stop(): Promise<void> };
+export type MicrophoneListener = { stop(): Promise<void>; dispose(): void; switchInputDevice(deviceId?: string): Promise<void> };
 
 const SAMPLE_RATE = 16_000;
 const CHUNK_SAMPLES = 800; // 50 ms at 16 kHz
@@ -78,9 +82,11 @@ function encodePcm16Le(input: Float32Array): Uint8Array {
 
 export async function startMicrophoneListener(options: MicrophoneListenerOptions): Promise<MicrophoneListener> {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone capture requires a supported browser and a secure page");
-    const media = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    const getMicrophone = (deviceId?: string) => navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(deviceId && deviceId !== "default" ? { deviceId: { exact: deviceId } } : {}) },
     });
+    let media = await getMicrophone(options.inputDeviceId);
+    options.onMediaStream?.(media);
     let audioContext: AudioContext;
     try { audioContext = new AudioContext({ sampleRate: SAMPLE_RATE }); }
     catch { audioContext = new AudioContext(); }
@@ -109,6 +115,7 @@ export async function startMicrophoneListener(options: MicrophoneListenerOptions
     let muteOutput: GainNode | undefined;
     let source: MediaStreamAudioSourceNode | undefined;
     let finalReceived: (() => void) | undefined;
+    let lastLevelUpdate = 0;
 
     const reportError = (error: Error) => options.onError?.(error);
     const flushPending = () => {
@@ -154,7 +161,16 @@ export async function startMicrophoneListener(options: MicrophoneListenerOptions
         muteOutput = audioContext.createGain();
         muteOutput.gain.value = 0;
         processor.port.onmessage = (message: MessageEvent<{ type: string; samples?: Float32Array }>) => {
-            if (message.data.type === "samples" && message.data.samples) appendSamples(message.data.samples);
+            if (message.data.type === "samples" && message.data.samples) {
+                const now = performance.now();
+                if (now - lastLevelUpdate >= 100) {
+                    let sum = 0;
+                    for (const sample of message.data.samples) sum += sample * sample;
+                    options.onLevel?.(Math.min(1, Math.sqrt(sum / Math.max(1, message.data.samples.length)) * 4));
+                    lastLevelUpdate = now;
+                }
+                appendSamples(message.data.samples);
+            }
             if (message.data.type === "flushed") finalReceived?.();
         };
         source.connect(processor);
@@ -201,7 +217,10 @@ export async function startMicrophoneListener(options: MicrophoneListenerOptions
         });
         socket.on("transcription:error", (payload) => {
             const parsed = TranscriptionErrorSchema.safeParse(payload);
-            if (parsed.success) reportError(new Error(parsed.data.message));
+            if (parsed.success) {
+                if (parsed.data.code === "UNAUTHORIZED") options.onAuthExpired?.();
+                reportError(new Error(parsed.data.message));
+            }
         });
         socket.on("transcription:warning", (payload) => {
             const parsed = TranscriptionWarningSchema.safeParse(payload);
@@ -213,7 +232,10 @@ export async function startMicrophoneListener(options: MicrophoneListenerOptions
         socket.on("session:upstream-ready", (payload) => {
             if (SessionUpstreamReadySchema.safeParse(payload).success) options.onConnectionStatus?.("connected");
         });
-        socket.on("connect_error", () => options.onConnectionStatus?.("reconnecting"));
+        socket.on("connect_error", (error) => {
+            options.onConnectionStatus?.("reconnecting");
+            if (/auth|token|unauthor/iu.test(error.message)) options.onAuthExpired?.();
+        });
         socket.on("connect", () => {
             options.onConnectionStatus?.(captureStarted ? "reconnecting" : "connecting");
             if (captureStarted) socket.emit("session:resume", { sessionId: options.sessionId, lastSeq: lastAck });
@@ -236,6 +258,33 @@ export async function startMicrophoneListener(options: MicrophoneListenerOptions
     }
 
     return {
+        dispose() {
+            if (stopped) return;
+            stopped = true;
+            socket.disconnect();
+            processor?.disconnect();
+            muteOutput?.disconnect();
+            source?.disconnect();
+            media.getTracks().forEach((track) => track.stop());
+            if (audioContext.state !== "closed") void audioContext.close();
+        },
+        async switchInputDevice(deviceId) {
+            if (stopped) throw new Error("The microphone session has ended.");
+            const replacement = await getMicrophone(deviceId);
+            const previous = media;
+            try {
+                source?.disconnect();
+                media = replacement;
+                options.onMediaStream?.(replacement);
+                source = audioContext.createMediaStreamSource(replacement);
+                if (processor) source.connect(processor);
+                previous.getTracks().forEach((track) => track.stop());
+            } catch (error) {
+                replacement.getTracks().forEach((track) => track.stop());
+                media = previous;
+                throw error;
+            }
+        },
         async stop() {
             if (stopped || stopping) return;
             stopping = true;

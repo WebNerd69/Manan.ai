@@ -62,6 +62,9 @@ The tree lists implementation files and groups repeated agent folders by categor
 │   │   ├── conversations/[id]/transcript/route.ts
 │   │   ├── conversations/[id]/run/{route.ts,stream/route.ts}
 │   │   ├── chatAgent/route.ts
+│   │   ├── chat/sessions/{route.ts,[sessionId]/messages/route.ts}
+│   │   ├── tasks/route.ts
+│   │   ├── settings/route.ts
 │   │   ├── appContext/search/route.ts
 │   │   ├── reminders/route.ts
 │   │   ├── reminders/[id]/undo/route.ts
@@ -99,7 +102,7 @@ The tree lists implementation files and groups repeated agent folders by categor
 │   │   ├── transcription/assemblyaiBatch.service.ts
 │   │   ├── reminders/reminders.service.ts
 │   │   └── http/response.service.ts
-│   ├── repositories/{conversations.repository.ts,outputs.repository.ts}
+│   ├── repositories/{conversations.repository.ts,outputs.repository.ts,tasks.repository.ts,settings.repository.ts}
 │   ├── setups/
 │   │   ├── auth/clerk.setup.ts
 │   │   ├── db/mongodb.setup.ts
@@ -112,7 +115,7 @@ The tree lists implementation files and groups repeated agent folders by categor
 │   │   ├── calendar/googleCalendar.setup.ts
 │   │   └── webSearch/tavily.setup.ts
 │   ├── server/server.ts                      # custom Next + Socket.IO server
-│   ├── scripts/{start.ts,runGraph.ts,generateAgentScaffold.ts}
+│   ├── scripts/{start.ts,runGraph.ts,generateAgentScaffold.ts,node-preload.cjs}
 │   ├── config/{env.config.ts,models.config.ts}
 │   ├── types/events.ts
 │   ├── types/lib/{errors.ts,logger.ts,retry.ts}
@@ -128,11 +131,12 @@ The tree lists implementation files and groups repeated agent folders by categor
 │   │   ├── conversations/Dashboard.tsx
 │   │   ├── recording/Recorder.tsx
 │   │   ├── outputs/{ConversationWorkspace.tsx,MarkdownView.tsx}
+│   │   ├── outputs/workMeeting/TaskList.tsx
 │   │   ├── chat/ChatPage.tsx
 │   │   ├── reminders/RemindersPage.tsx
 │   │   ├── settings/SettingsPage.tsx
 │   │   └── feedback/OfflineBanner.tsx
-│   ├── hooks/{useCapabilities.ts,useConversations.ts}
+│   ├── hooks/{useCapabilities.ts,useConversations.ts,useRunStream.ts,useBatchTranscription.ts,useChat.ts,useSettings.ts,useTasks.ts}
 │   ├── lib/{apiClient.ts,copy.ts,utils.ts}
 │   ├── providers/AppProviders.tsx
 │   ├── styles/globals.css
@@ -160,13 +164,13 @@ Root `app/layout.tsx` owns the document, Clerk provider, global styles, metadata
 | `/dashboard` | `src/components/conversations/Dashboard.tsx` | Query and display conversations |
 | `/record` | `src/components/recording/Recorder.tsx` | Live mic capture, transcript draft, conversation creation and run start |
 | `/conversations/[id]` | `src/components/outputs/ConversationWorkspace.tsx` | Conversation detail and output rendering |
-| `/chat` | `src/components/chat/ChatPage.tsx` | Chat surface (check implementation before extending streaming behavior) |
+| `/chat` | `src/components/chat/ChatPage.tsx` | Chat sessions, streamed answers, and source references |
 | `/reminders` | `src/components/reminders/RemindersPage.tsx` | Reminder list surface |
 | `/settings` | `src/components/settings/SettingsPage.tsx` | User preference surface |
 
 `src/lib/apiClient.ts` is the same-origin fetch wrapper and normalizes API failures. `src/types/client.ts` holds client-facing Zod schemas/types. `src/hooks/useConversations.ts` and `useCapabilities.ts` own conversation and transcription capability queries. `src/providers/AppProviders.tsx` configures React Query, theme handling, and toast notifications. `src/components/outputs/MarkdownView.tsx` renders markdown with GFM/math plugins and does not enable raw HTML.
 
-The frontend is an initial implementation, not the full requested feature set. Do not infer that chat streaming/history, run replay, batch audio transcription, settings persistence, or every category-specific visualization is complete merely because its route or surface exists. Check the corresponding route/component and `app/docs/open-questions.md` before building on it.
+The frontend contains the current client implementation. For detailed component ownership and user flows, see [`codebase-architecture.md`](./codebase-architecture.md) and [`frontend.md`](./frontend.md). Before extending behavior, inspect the actual route/component and the relevant API/event contract rather than inferring functionality from a route name alone.
 
 ## Backend areas
 
@@ -182,6 +186,10 @@ The frontend is an initial implementation, not the full requested feature set. D
 | `app/api/conversations/[id]/run/route.ts` | Atomically start/resume a background LangGraph run; returns JSON `202` or `409` |
 | `app/api/conversations/[id]/run/stream/route.ts` | Authenticated SSE subscription/replay using `Last-Event-ID` |
 | `app/api/chatAgent/route.ts` | Stream chat tokens and source citations |
+| `app/api/chat/sessions/route.ts` | List the signed-in user's chat sessions |
+| `app/api/chat/sessions/[sessionId]/messages/route.ts` | Read a session's latest messages |
+| `app/api/tasks/route.ts` | List and update user-scoped Work Meeting tasks |
+| `app/api/settings/route.ts` | Read/update user preferences |
 | `app/api/appContext/search/route.ts` | Search the user's App Context |
 | `app/api/reminders/route.ts` | List reminders |
 | `app/api/reminders/[id]/undo/route.ts` | Undo a reminder action |
@@ -221,7 +229,7 @@ The listener is **not a LangChain/LangGraph node**. `app/agents/listener/listene
 
 ### Chat, App Context, reminders
 
-- `app/api/chatAgent/route.ts` loads user-scoped App Context results and Mongo chat history, reads Redis memory, streams tokens from `conversationAgent`, emits sources, then stores the exchange and memory. It may save a note to App Context when requested. It is a POST SSE stream, not a history API.
+- `app/api/chatAgent/route.ts` loads user-scoped App Context results and Mongo chat history, reads Redis memory, streams tokens from `conversationAgent`, emits sources, then stores the exchange and memory. It may save a note to App Context when requested. The separate `/api/chat/sessions` routes list sessions and read messages.
 - `app/services/appContext/appContext.service.ts` mediates indexing/search in Redis Iris LangCache.
 - `app/services/reminders/reminders.service.ts` coordinates reminder state and Calendar actions; repositories or Mongo access in that service should remain scoped to the authenticated user.
 - Calendar connection uses `/api/calendar/connect` and `/api/calendar/callback`; credentials and crypto stay in the server layers.

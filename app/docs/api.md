@@ -10,7 +10,7 @@ curl http://localhost:3000/api/health
 
 ## Transcription capabilities
 
-`GET /api/transcription/capabilities` is authenticated and reports the configured streaming model, language codes, code-switching/keyterm support, batch models/languages, keyterm limits, and the minimum transcript word count. The UI uses this response to choose live or record-then-transcribe mode.
+`GET /api/transcription/capabilities` is authenticated and reports the configured streaming model, language codes, code-switching/keyterm support, batch models/languages, keyterm limits, and the minimum transcript word count. The UI uses this response to choose live or record-then-transcribe mode. The shipped code list follows AssemblyAI's [real-time model language catalog](https://www.assemblyai.com/products/streaming-speech-to-text) and [pre-recorded supported-language catalog](https://www.assemblyai.com/docs/pre-recorded-audio/supported-languages); the configured API key's entitlement still needs validation against the deployed account.
 
 ```sh
 curl http://localhost:3000/api/transcription/capabilities \
@@ -57,11 +57,14 @@ curl -X PATCH http://localhost:3000/api/conversations/<conversation-id>/transcri
 curl http://localhost:3000/api/conversations/<conversation-id>/outputs -H 'Authorization: Bearer <clerk-session-token>'
 ```
 
-Start a graph run. The POST claims an atomic per-conversation lock and returns `202 { runId, status }`; graph execution continues in the custom Node process if the client disconnects. If a run is already active, POST returns `409` with its `runId`. If classification pauses for a category choice, POST the same `runId` and selected category to resume:
+Start a graph run. The POST claims an atomic per-conversation lock and returns `202 { runId, status }`; graph execution continues in the custom Node process if the client disconnects. If a run is already active, POST returns `409` with its `runId`. An optional `category` can override automatic classification on a new run. If classification pauses for a category choice, POST the same `runId` and selected category to resume:
 
 ```sh
 curl -X POST http://localhost:3000/api/conversations/<conversation-id>/run \
   -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' -d '{}'
+curl -X POST http://localhost:3000/api/conversations/<conversation-id>/run \
+  -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
+  -d '{"category":"classroom"}'
 curl -X POST http://localhost:3000/api/conversations/<conversation-id>/run \
   -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
   -d '{"runId":"<run-id>","category":"classroom"}'
@@ -77,6 +80,10 @@ curl -N 'http://localhost:3000/api/conversations/<conversation-id>/run/stream?ru
 
 The stream closes after completion, failure, or `awaiting_category`. After resuming a category, attach to the same run again. Run execution is detached from this GET subscription; the browser can reconnect or navigate away without stopping the graph. The custom Node process must remain available for the run to continue.
 
+### Agent outputs
+
+`GET /api/conversations/<id>/outputs` returns a node-keyed collection for the conversation's active run, or its most recently completed run if none is active. It returns only the highest-attempt output for each node, while attempt history remains persisted. Each output includes `nodeId`, `title`, `markdown`, `structured?`, `flags`, `sources`, and `category?`. The structured contracts for classroom `flashcardGenAgent`, `mindmapGenAgent`, `flowchartGenAgent`, and `graphGenAgent` are validated by their agent schemas; the client validates these payloads again and falls back to `markdown` when a legacy or invalid structure is encountered. Flowchart and graph structures can carry `status: "skipped"` plus a reason when that output is not relevant.
+
 ## App Context
 
 ```sh
@@ -89,21 +96,59 @@ curl -X POST http://localhost:3000/api/appContext/search \
 
 The route streams `chat:token` events followed by `chat:sources`:
 
+Each citation includes the source `conversationId`, App Context `outputId`, title, and optional `sourceNode`. The client uses `sourceNode` to open the matching output tab. Context items that do not reference a conversation ObjectId are not exposed as workspace citations.
+
 ```sh
 curl -N -X POST http://localhost:3000/api/chatAgent \
   -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
   -d '{"message":"What did the doctor say about timing?","sessionId":"session-123"}'
 ```
 
+Chat history is user-scoped and exposed separately from the streaming endpoint:
+
+```sh
+curl http://localhost:3000/api/chat/sessions -H 'Authorization: Bearer <clerk-session-token>'
+curl http://localhost:3000/api/chat/sessions/<session-id>/messages -H 'Authorization: Bearer <clerk-session-token>'
+```
+
+## Tasks and settings
+
+Work Meeting tasks are scoped to the authenticated user. Filter by conversation with `GET /api/tasks?conversationId=...`; update task completion or details with `PATCH /api/tasks` and a `taskId` plus fields to change. User preferences are read/updated at `GET/PATCH /api/settings`; fields are `outputLanguage`, `timezone`, `spokenLanguages`, and `keyterms`.
+
+```sh
+curl 'http://localhost:3000/api/tasks?conversationId=<conversation-id>' \
+  -H 'Authorization: Bearer <clerk-session-token>'
+curl -X PATCH http://localhost:3000/api/tasks \
+  -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
+  -d '{"taskId":"<task-id>","completed":true}'
+curl http://localhost:3000/api/settings -H 'Authorization: Bearer <clerk-session-token>'
+curl -X PATCH http://localhost:3000/api/settings \
+  -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
+  -d '{"outputLanguage":"Hindi","timezone":"Asia/Kolkata","spokenLanguages":["hi","en"],"keyterms":["Manan AI"]}'
+```
+
 ## Reminders and Calendar
+
+`GET /api/calendar/status` returns `{ connected: boolean }` for the authenticated user. It checks only whether that user's credential record exists and never returns token material.
+
+`GET /api/reminders?conversationId=<id>` filters the authenticated user's reminders to one Mongo ObjectId conversation. Omitting the parameter lists the user's reminders as before.
 
 ```sh
 curl http://localhost:3000/api/reminders -H 'Authorization: Bearer <clerk-session-token>'
 curl -X POST http://localhost:3000/api/reminders/<reminder-id>/undo -H 'Authorization: Bearer <clerk-session-token>'
+curl http://localhost:3000/api/calendar/status -H 'Authorization: Bearer <clerk-session-token>'
 curl http://localhost:3000/api/calendar/connect -H 'Authorization: Bearer <clerk-session-token>'
 ```
 
 Open the returned calendar authorization URL. Google redirects to `/api/calendar/callback` after consent.
+The callback flushes pending reminders and redirects to `/reminders?calendar=connected` (or `?calendar=error` on failure). The reminder page removes the query parameter after showing the toast.
+
+Undo a reminder by its database ID. If it already has a Google Calendar event, the service deletes that event and marks the reminder as `undone`:
+
+```sh
+curl -X POST http://localhost:3000/api/reminders/<reminder-id>/undo \
+  -H 'Authorization: Bearer <clerk-session-token>'
+```
 
 ## Errors
 

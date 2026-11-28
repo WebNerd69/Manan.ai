@@ -36,11 +36,11 @@ export async function saveAgentOutput(input: {
     return id instanceof ObjectId ? id.toHexString() : String(id);
 }
 
-export async function getOutputsForConversation(userId: string, conversationId: string) {
+export async function getOutputsForConversation(userId: string, conversationId: string, runId?: string) {
     const db = await getMongoDb();
     return db
         .collection("outputs")
-        .find({ userId, conversationId })
+        .find({ userId, conversationId, ...(runId ? { runId } : {}) })
         .sort({ createdAt: 1 })
         .toArray();
 }

@@ -22,6 +22,7 @@ const categories = ["classroom", "workMeeting", "brainstorming", "dayToDay"] as 
 export async function executeRun(input: ExecuteRunInput): Promise<void> {
     const { userId, conversationId, runId } = input;
     let db: Db | undefined;
+    let activeNode: { node: string; attempt: number } | undefined;
     try {
         db = await getMongoDb();
         const conversation = await getConversation(userId, conversationId);
@@ -51,11 +52,13 @@ export async function executeRun(input: ExecuteRunInput): Promise<void> {
             if (rawEvent.event === "on_chain_start") {
                 const attempt = priorAttempt + 1;
                 nodeAttempts.set(node, attempt);
+                activeNode = { node, attempt };
                 const payload = GraphNodeStatusSchema.parse({ node, status: attempt > 1 ? "retrying" : "started", attempt });
                 await appendRunEvent({ userId, conversationId, runId, type: "graph:node-status", payload });
             } else if (rawEvent.event === "on_chain_end") {
                 const payload = GraphNodeStatusSchema.parse({ node, status: "completed", attempt: Math.max(1, priorAttempt) });
                 await appendRunEvent({ userId, conversationId, runId, type: "graph:node-status", payload });
+                if (activeNode?.node === node) activeNode = undefined;
             }
         }
 
@@ -96,11 +99,15 @@ export async function executeRun(input: ExecuteRunInput): Promise<void> {
         );
         await db.collection("conversations").updateOne(
             { _id: new ObjectId(conversationId), userId, activeRunId: runId },
-            { $set: { status: finalState.status, category: finalState.category, latestRunId: runId, updatedAt: new Date() }, $unset: { activeRunId: "" } },
+            { $set: { status: finalState.status, category: finalState.category, ...(finalState.subCategory ? { subCategory: finalState.subCategory } : {}), latestRunId: runId, updatedAt: new Date() }, $unset: { activeRunId: "" } },
         );
     } catch (error) {
         if (!db) return;
         const message = error instanceof Error ? error.message : "Run failed";
+        if (activeNode) {
+            const failedNode = GraphNodeStatusSchema.parse({ ...activeNode, status: "failed" });
+            await appendRunEvent({ userId, conversationId, runId, type: "graph:node-status", payload: failedNode });
+        }
         await appendRunEvent({
             userId,
             conversationId,

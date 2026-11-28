@@ -23,17 +23,26 @@ const statusLabel: Record<string, string> = {
     insufficient_transcript: "Too short",
     created: "New",
 };
+const categories = [
+    { id: "all", label: "All" },
+    { id: "classroom", label: "Classroom" },
+    { id: "workMeeting", label: "Work meeting" },
+    { id: "brainstorming", label: "Brainstorming" },
+    { id: "dayToDay", label: "Day-to-day" },
+] as const;
 export function Dashboard() {
     const conversations = useConversations();
     const [query, setQuery] = useState("");
+    const [category, setCategory] = useState<(typeof categories)[number]["id"]>("all");
     const rows = useMemo(
         () =>
             (conversations.data ?? []).filter((item) =>
+                (category === "all" || item.category === category) &&
                 `${item.title ?? ""} ${item.transcript?.text ?? ""} ${categoryLabel[item.category ?? ""] ?? ""}`
                     .toLowerCase()
                     .includes(query.toLowerCase()),
             ),
-        [conversations.data, query],
+        [category, conversations.data, query],
     );
     return (
         <div className="mx-auto max-w-5xl p-5 py-8 sm:p-8">
@@ -58,6 +67,19 @@ export function Dashboard() {
                     className="w-full bg-transparent text-sm text-foreground outline-none"
                 />
             </label>
+            <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Filter conversations by category">
+                {categories.map((item) => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={category === item.id}
+                        onClick={() => setCategory(item.id)}
+                        className={`min-h-11 rounded-full border px-4 text-sm transition-colors ${category === item.id ? "border-primary bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50"}`}
+                    >
+                        {item.label}
+                    </button>
+                ))}
+            </div>
             {conversations.isPending ? (
                 <div className="grid gap-3">
                     {[1, 2, 3].map((item) => (
@@ -78,11 +100,11 @@ export function Dashboard() {
                     <CardContent className="flex flex-col items-center p-10 text-center">
                         <p className="font-medium">{query ? "No matches" : copy.empty}</p>
                         <p className="mt-2 text-sm text-muted-foreground">
-                            {query
+                                {query || category !== "all"
                                 ? "Try another search."
                                 : "Your notes will appear here after processing."}
                         </p>
-                        {!query && (
+                        {!query && category === "all" && (
                             <Link
                                 className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"
                                 href="/record"

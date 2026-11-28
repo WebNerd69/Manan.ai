@@ -77,6 +77,9 @@ export function useRunStream(conversationId: string, runId: string | undefined, 
             },
           });
           setState("closed");
+          void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.outputs(conversationId) });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
           return;
         } catch {
           if (controller.signal.aborted) return;

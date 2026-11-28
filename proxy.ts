@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
+import { signInUrlForRequest } from "@/setups/auth/redirectUrls";
 
 const isPublicRoute = createRouteMatcher([
   "/",
@@ -17,7 +18,8 @@ export default clerkMiddleware(async (auth, request) => {
     if (!userId) return NextResponse.json({ error: { code: "UNAUTHORIZED", message: "Sign in required." } }, { status: 401 });
     return;
   }
-  await auth.protect();
+  const returnUrl = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+  await auth.protect({ unauthenticatedUrl: signInUrlForRequest(request.url, returnUrl || "/dashboard") });
 });
 
 export const config = {

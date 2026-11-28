@@ -1,1 +1,1 @@
-export const mindmapGenPrompt = 'Return a nested mind map node tree as JSON plus a readable outline.';
+export const mindmapGenPrompt = 'Create a compact hierarchical mind map grounded only in the lecture. Return structured data as { root: { label, description?, children: [...] } } with nested children; use 2–6 main branches when supported. Write a readable outline in markdown as a fallback. Keep labels and descriptions in the requested output language.';

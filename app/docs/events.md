@@ -30,5 +30,5 @@ The browser listener asks for microphone permission, captures through the AudioW
 | `graph:node-status` | `{ node, status, attempt }` | Per-node progress |
 | `run:completed` | `{ runId, status, outputs }` | Final run status |
 | `chat:token` | `{ token }` | Incremental chat response |
-| `chat:sources` | `{ sources: [{ conversationId, outputId, title }] }` | Cite retrieved conversation output |
+| `chat:sources` | `{ sources: [{ conversationId, outputId, sourceNode?, title }] }` | Cite retrieved output and open its workspace tab |
 | `error` | `{ error: { code, message } }` | Stream failure |

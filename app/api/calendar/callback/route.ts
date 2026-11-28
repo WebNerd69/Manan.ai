@@ -19,16 +19,8 @@ export async function GET(request: Request) {
     try {
         const userId = await finishCalendarConnect(code, state);
         await flushPendingReminders(userId);
-        return NextResponse.json({ connected: true });
+        return NextResponse.redirect(new URL("/reminders?calendar=connected", url.origin));
     } catch {
-        return NextResponse.json(
-            {
-                error: {
-                    code: "CALENDAR_CONNECT_FAILED",
-                    message: "Could not connect Google Calendar",
-                },
-            },
-            { status: 400 },
-        );
+        return NextResponse.redirect(new URL("/reminders?calendar=error", url.origin));
     }
 }

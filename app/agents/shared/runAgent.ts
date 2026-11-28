@@ -24,10 +24,11 @@ export function buildAgentSystemPrompt(nodeId: NodeName, specialty: string): str
   ].join("\n\n");
 }
 
-export async function invokeAgent(nodeId: NodeName, specialty: string, state: MainStateType): Promise<AgentResponse> {
+export async function invokeAgent(nodeId: NodeName, specialty: string, state: MainStateType, structuredSchema?: z.ZodType): Promise<AgentResponse> {
   const tier = fastTierNodes.has(nodeId) ? "fast" : "smart";
   const system = buildAgentSystemPrompt(nodeId, specialty);
   const feedback = state.managerFeedback[state.category ?? ""];
+  const responseSchema = structuredSchema ? AgentResponseSchema.extend({ structured: structuredSchema }) : AgentResponseSchema;
   const promptData = {
     transcript: state.transcript.text,
     transcriptLanguage: state.transcript.language ?? "unknown",
@@ -38,7 +39,7 @@ export async function invokeAgent(nodeId: NodeName, specialty: string, state: Ma
     subCategory: state.subCategory ?? null,
   };
   try {
-    return await invokeModelWithFallback(tier, async (model) => AgentResponseSchema.parse(await model.withStructuredOutput(AgentResponseSchema).invoke([
+    return await invokeModelWithFallback(tier, async (model) => responseSchema.parse(await model.withStructuredOutput(responseSchema).invoke([
       new SystemMessage(system),
       new HumanMessage(JSON.stringify(promptData)),
     ])));
@@ -48,8 +49,8 @@ export async function invokeAgent(nodeId: NodeName, specialty: string, state: Ma
   }
 }
 
-export async function executeAgentNode(nodeId: NodeName, specialty: string, state: MainStateType): Promise<AgentNodeResult> {
-  const output = await invokeAgent(nodeId, specialty, state);
+export async function executeAgentNode(nodeId: NodeName, specialty: string, state: MainStateType, structuredSchema?: z.ZodType): Promise<AgentNodeResult> {
+  const output = await invokeAgent(nodeId, specialty, state, structuredSchema);
   const attempt = (state.retryCount[state.category ?? ""] ?? 0) + 1;
   const record = AgentOutputSchema.parse({ ...output, nodeId, language: state.outputLanguage, attempt });
   await saveAgentOutput({ userId: state.userId, conversationId: state.conversationId, runId: state.runId, category: state.category, output: record });

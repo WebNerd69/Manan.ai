@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "tsx app/server/server.ts",
+    "dev": "node --import tsx --require ./app/scripts/node-preload.cjs app/server/server.ts",
     "build": "next build",
-    "start": "tsx app/scripts/start.ts",
+    "start": "node --import tsx --require ./app/scripts/node-preload.cjs app/scripts/start.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "run:graph": "tsx app/scripts/runGraph.ts",

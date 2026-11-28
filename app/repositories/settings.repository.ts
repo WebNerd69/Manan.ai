@@ -20,7 +20,7 @@ export const DEFAULT_USER_SETTINGS = {
 export async function getUserSettings(userId: string) {
     const db = await getMongoDb();
     const stored = await db.collection<UserSettings>("userSettings").findOne({ userId });
-    return { ...DEFAULT_USER_SETTINGS, ...stored, userId };
+    return { ...DEFAULT_USER_SETTINGS, ...stored, userId, timezoneConfigured: Boolean(stored?.timezone) };
 }
 
 export async function updateUserSettings(userId: string, update: Partial<Omit<UserSettings, "userId" | "createdAt" | "updatedAt">>) {

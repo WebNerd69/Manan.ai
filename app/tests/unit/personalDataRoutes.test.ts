@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as getTasks, PATCH as patchTask } from "../../api/tasks/route";
+import { GET as getSettings, PATCH as patchSettings } from "../../api/settings/route";
+import { GET as getChatSessions } from "../../api/chat/sessions/route";
+import { GET as getChatMessages } from "../../api/chat/sessions/[sessionId]/messages/route";
+import { GET as getCalendarStatus } from "../../api/calendar/status/route";
+import { GET as getReminders } from "../../api/reminders/route";
+import { GET as getConversationOutputs } from "../../api/conversations/[id]/outputs/route";
+
+const mocks = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  listTasks: vi.fn(),
+  patchTask: vi.fn(),
+  listReminders: vi.fn(),
+  getUserSettings: vi.fn(),
+  updateUserSettings: vi.fn(),
+  getMongoDb: vi.fn(),
+  getConversation: vi.fn(),
+  getOutputsForConversation: vi.fn(),
+}));
+
+vi.mock("@/setups/auth/clerk.setup", () => ({ requireUser: mocks.requireUser }));
+vi.mock("@/repositories/tasks.repository", () => ({ listTasks: mocks.listTasks, patchTask: mocks.patchTask }));
+vi.mock("@/app/services/reminders/reminders.service", () => ({ listReminders: mocks.listReminders }));
+vi.mock("@/repositories/settings.repository", () => ({ getUserSettings: mocks.getUserSettings, updateUserSettings: mocks.updateUserSettings }));
+vi.mock("@/setups/db/mongodb.setup", () => ({ getMongoDb: mocks.getMongoDb }));
+vi.mock("@/repositories/conversations.repository", () => ({ getConversation: mocks.getConversation }));
+vi.mock("@/repositories/outputs.repository", () => ({ getOutputsForConversation: mocks.getOutputsForConversation }));
+
+describe("personal data routes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireUser.mockResolvedValue("user-42");
+  });
+
+  it("lists tasks with the authenticated user and optional conversation scope", async () => {
+    mocks.listTasks.mockResolvedValue([{ taskId: "t1", task: "Send notes" }]);
+    const response = await getTasks(new Request("http://localhost/api/tasks?conversationId=0123456789abcdef01234567"));
+
+    expect(response.status).toBe(200);
+    expect(mocks.listTasks).toHaveBeenCalledWith("user-42", "0123456789abcdef01234567");
+    expect(await response.json()).toMatchObject({ tasks: [{ taskId: "t1" }] });
+  });
+
+  it("scopes task patches to the authenticated user", async () => {
+    mocks.patchTask.mockResolvedValue({ taskId: "t1", completed: true });
+    const response = await patchTask(new Request("http://localhost/api/tasks", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ taskId: "t1", completed: true }) }));
+
+    expect(response.status).toBe(200);
+    expect(mocks.patchTask).toHaveBeenCalledWith("user-42", { taskId: "t1", completed: true });
+  });
+
+  it("loads and saves preferences for the authenticated user", async () => {
+    mocks.getUserSettings.mockResolvedValue({ outputLanguage: "English", timezone: "Asia/Kolkata", spokenLanguages: [], keyterms: [] });
+    mocks.updateUserSettings.mockResolvedValue({ outputLanguage: "Hindi", timezone: "Asia/Kolkata", spokenLanguages: ["hi"], keyterms: ["Manan"] });
+    const getResponse = await getSettings();
+    const patchResponse = await patchSettings(new Request("http://localhost/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ outputLanguage: "Hindi", spokenLanguages: ["hi"], keyterms: ["Manan"] }) }));
+
+    expect(getResponse.status).toBe(200);
+    expect(patchResponse.status).toBe(200);
+    expect(mocks.getUserSettings).toHaveBeenCalledWith("user-42");
+    expect(mocks.updateUserSettings).toHaveBeenCalledWith("user-42", { outputLanguage: "Hindi", spokenLanguages: ["hi"], keyterms: ["Manan"] });
+  });
+
+  it("rejects invalid timezones", async () => {
+    const response = await patchSettings(new Request("http://localhost/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ timezone: "Mars/Olympus" }) }));
+
+    expect(response.status).toBe(400);
+    expect(mocks.updateUserSettings).not.toHaveBeenCalled();
+  });
+
+  it("returns only the authenticated user's Calendar connection status", async () => {
+    const findOne = vi.fn().mockResolvedValue({ _id: "credential-1" });
+    mocks.getMongoDb.mockResolvedValue({ collection: () => ({ findOne }) });
+
+    const response = await getCalendarStatus();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ connected: true });
+    expect(findOne).toHaveBeenCalledWith({ userId: "user-42" }, { projection: { _id: 1 } });
+  });
+
+  it("can list reminders scoped to a conversation and rejects malformed IDs", async () => {
+    mocks.listReminders.mockResolvedValue([{ title: "Review notes" }]);
+    const response = await getReminders(new Request("http://localhost/api/reminders?conversationId=0123456789abcdef01234567"));
+    const malformed = await getReminders(new Request("http://localhost/api/reminders?conversationId=not-an-id"));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ reminders: [{ title: "Review notes" }] });
+    expect(mocks.listReminders).toHaveBeenCalledWith("user-42", "0123456789abcdef01234567");
+    expect(malformed.status).toBe(400);
+  });
+
+  it("returns outputs only for the active run, falling back to the latest run", async () => {
+    const conversationId = "0123456789abcdef01234567";
+    mocks.getConversation.mockResolvedValue({ activeRunId: "run-active", latestRunId: "run-old" });
+    mocks.getOutputsForConversation.mockResolvedValue([
+      { nodeId: "summaryGenAgent", title: "Summary", markdown: "First attempt", attempt: 1 },
+      { nodeId: "summaryGenAgent", title: "Summary", markdown: "Current", attempt: 2 },
+      { nodeId: "suggestionAgent", title: "Suggestions", markdown: "Current suggestions", attempt: 1 },
+    ]);
+
+    const response = await getConversationOutputs(new Request(`http://localhost/api/conversations/${conversationId}/outputs`), { params: Promise.resolve({ id: conversationId }) });
+    const body = await response.json();
+
+    expect(body).toMatchObject({ summaryGenAgent: [{ markdown: "Current", attempt: 2 }] });
+    expect(body.summaryGenAgent).toHaveLength(1);
+    expect(response.status).toBe(200);
+    expect(mocks.getOutputsForConversation).toHaveBeenCalledWith("user-42", conversationId, "run-active");
+
+    mocks.getConversation.mockResolvedValue({ latestRunId: "run-finished" });
+    await getConversationOutputs(new Request(`http://localhost/api/conversations/${conversationId}/outputs`), { params: Promise.resolve({ id: conversationId }) });
+    expect(mocks.getOutputsForConversation).toHaveBeenLastCalledWith("user-42", conversationId, "run-finished");
+  });
+
+  it("scopes chat session and message history queries by the authenticated user", async () => {
+    const chatHistory = [{ sessionId: "s1", role: "assistant", content: "Hello", createdAt: new Date() }];
+    const pipeline: unknown[] = [];
+    const aggregate = vi.fn((value: unknown[]) => { pipeline.push(...value); return { toArray: vi.fn().mockResolvedValue([{ sessionId: "s1", messageCount: 2 }]) }; });
+    const find = vi.fn(() => ({ sort: () => ({ limit: () => ({ toArray: vi.fn().mockResolvedValue(chatHistory) }) }) }));
+    mocks.getMongoDb.mockResolvedValue({ collection: () => ({ aggregate, find }) });
+
+    const sessionsResponse = await getChatSessions();
+    const messagesResponse = await getChatMessages(new Request("http://localhost/api/chat/sessions/s1/messages"), { params: Promise.resolve({ sessionId: "s1" }) });
+
+    expect(sessionsResponse.status).toBe(200);
+    expect(pipeline[0]).toEqual({ $match: { userId: "user-42" } });
+    expect(find).toHaveBeenCalledWith({ userId: "user-42", sessionId: "s1" });
+    expect((await messagesResponse.json()).messages).toHaveLength(1);
+  });
+});

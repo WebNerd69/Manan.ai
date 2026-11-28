@@ -1,1 +1,1 @@
-export const flashcardGenPrompt = 'Return quiz-style flashcards as an array of topic, question, and answer.';
+export const flashcardGenPrompt = 'Create useful quiz-style flashcards grounded only in the lecture. Return structured data as { cards: [{ topic, question, answer }] }; include 3–30 distinct cards when the lecture supports them. Keep all card text in the requested output language. The markdown should provide a readable fallback list.';

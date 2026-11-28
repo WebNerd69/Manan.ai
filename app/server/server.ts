@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { loadEnvConfig } from "@next/env";
-import next from "next";
 import { AudioChunkSchema, SessionResumeRequestSchema, SessionStartSchema, SessionStopSchema, type TranscriptSegmentSchema } from "@/app/types/events";
 import type { z } from "zod";
 import { attachSocketIo } from "@/app/setups/realtime/socketio.setup";
@@ -190,6 +190,10 @@ async function main(): Promise<void> {
     loadEnvConfig(process.cwd());
     const env = getEnv();
     const dev = process.env.NODE_ENV !== "production";
+    // Next 16 reads AsyncLocalStorage from globalThis during module initialization.
+    // Node exposes it through node:async_hooks, so install it before loading Next.
+    if (typeof globalThis.AsyncLocalStorage !== "function") Object.assign(globalThis, { AsyncLocalStorage });
+    const { default: next } = await import("next");
     const app = next({ dev, hostname: "0.0.0.0", port: env.PORT });
     await app.prepare();
     const server = createServer(app.getRequestHandler());

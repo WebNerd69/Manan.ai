@@ -1,0 +1,12 @@
+"use client";
+import * as CommandPrimitive from "cmdk";
+import { Search } from "lucide-react";
+import { cn } from "@src/lib/utils";
+export function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Command>) { return <CommandPrimitive.Command className={cn("flex h-full w-full flex-col overflow-hidden rounded-md bg-popover text-popover-foreground", className)} {...props}/>; }
+export function CommandInput({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Command.Input>) { return <div className="flex h-11 items-center border-b px-3"><Search className="mr-2 size-4 shrink-0 text-muted-foreground"/><CommandPrimitive.Command.Input className={cn("flex h-10 w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50", className)} {...props}/></div>; }
+export const CommandList = ({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Command.List>) => <CommandPrimitive.Command.List className={cn("max-h-72 overflow-y-auto overflow-x-hidden", className)} {...props}/>;
+export const CommandEmpty = (props: React.ComponentProps<typeof CommandPrimitive.Command.Empty>) => <CommandPrimitive.Command.Empty className="py-6 text-center text-sm" {...props}/>;
+export const CommandGroup = ({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Command.Group>) => <CommandPrimitive.Command.Group className={cn("overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground", className)} {...props}/>;
+export const CommandSeparator = ({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Command.Separator>) => <CommandPrimitive.Command.Separator className={cn("-mx-1 h-px bg-border", className)} {...props}/>;
+export const CommandItem = ({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Command.Item>) => <CommandPrimitive.Command.Item className={cn("relative flex min-h-9 cursor-default select-none items-center rounded-sm px-2 text-sm outline-none aria-selected:bg-accent aria-selected:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50", className)} {...props}/>;
+export const CommandShortcut = ({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) => <span className={cn("ml-auto text-xs tracking-widest text-muted-foreground", className)} {...props}/>;

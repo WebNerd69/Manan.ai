@@ -12,6 +12,8 @@ Backend-only implementation of Manan AI's conversation processing workflow. It u
 
 The HTTP API is documented in [app/docs/api.md](app/docs/api.md), events in [app/docs/events.md](app/docs/events.md), and the workflow interpretation in [app/docs/assumptions.md](app/docs/assumptions.md).
 
+For the source tree, architecture boundaries, request flows, and file ownership, see [app/docs/codebase-architecture.md](app/docs/codebase-architecture.md).
+
 ## Checks
 
 - `npm run typecheck`

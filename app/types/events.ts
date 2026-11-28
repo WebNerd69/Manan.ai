@@ -24,7 +24,7 @@ export const GraphNodeStatusSchema = z.object({ node: z.string(), status: z.enum
 export const RunCompletedSchema = z.object({ runId: z.string(), status: z.enum(["completed", "needs_review", "insufficient_transcript"]), outputs: z.array(z.string()) });
 export const ReminderCreatedSchema = z.object({ reminderId: z.string(), title: z.string(), status: z.string(), undoToken: z.string().optional() });
 export const ChatTokenSchema = z.object({ token: z.string() });
-export const ChatSourcesSchema = z.object({ sources: z.array(z.object({ conversationId: z.string(), outputId: z.string(), title: z.string() })) });
+export const ChatSourcesSchema = z.object({ sources: z.array(z.object({ conversationId: z.string(), outputId: z.string(), sourceNode: z.string().optional(), title: z.string() })) });
 
 export const SocketEventSchemas = {
   "session:ready": SessionReadySchema,

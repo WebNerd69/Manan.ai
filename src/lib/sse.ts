@@ -3,18 +3,22 @@ export type SseMessage = { event: string; data: string; id?: string };
 export async function readSseStream(input: {
   url: string;
   signal: AbortSignal;
+  method?: "GET" | "POST";
+  body?: string;
   lastEventId?: string;
   onMessage(message: SseMessage): void;
 }): Promise<string | undefined> {
   const response = await fetch(input.url, {
-    method: "GET",
+    method: input.method ?? "GET",
     credentials: "same-origin",
     cache: "no-store",
     signal: input.signal,
     headers: {
       accept: "text/event-stream",
+      ...(input.body !== undefined ? { "content-type": "application/json" } : {}),
       ...(input.lastEventId ? { "Last-Event-ID": input.lastEventId } : {}),
     },
+    ...(input.body !== undefined ? { body: input.body } : {}),
   });
   if (!response.ok) throw new Error(response.status === 401 ? "Sign in required." : "Could not attach to the run stream.");
   if (!response.body) throw new Error("The run stream has no response body.");

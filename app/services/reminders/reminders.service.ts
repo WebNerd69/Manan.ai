@@ -185,11 +185,11 @@ export async function flushPendingReminders(userId: string): Promise<void> {
     }
 }
 
-export async function listReminders(userId: string) {
+export async function listReminders(userId: string, conversationId?: string) {
     const db = await getMongoDb();
     return db
         .collection("reminders")
-        .find({ userId })
+        .find({ userId, ...(conversationId ? { conversationId } : {}) })
         .sort({ createdAt: -1 })
         .limit(200)
         .toArray();
