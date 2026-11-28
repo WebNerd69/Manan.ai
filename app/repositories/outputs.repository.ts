@@ -22,7 +22,7 @@ export async function saveAgentOutput(input: {
         {
             $set: {
                 ...input.output,
-                category: input.category,
+                ...(input.category ? { category: input.category } : {}),
                 runId: input.runId,
                 needsReview: input.needsReview ?? false,
                 updatedAt: new Date(),
