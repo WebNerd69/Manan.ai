@@ -141,7 +141,7 @@ curl http://localhost:3000/api/calendar/connect -H 'Authorization: Bearer <clerk
 ```
 
 Open the returned calendar authorization URL. Google redirects to `/api/calendar/callback` after consent.
-The callback flushes pending reminders and redirects to `/reminders?calendar=connected` (or `?calendar=error` on failure). The reminder page removes the query parameter after showing the toast.
+The callback flushes pending reminders and redirects back to the app origin that initiated the connection with `/reminders?calendar=connected` (or `?calendar=error` on failure). The reminder page removes the query parameter after showing the toast.
 
 Undo a reminder by its database ID. If it already has a Google Calendar event, the service deletes that event and marks the reminder as `undone`:
 

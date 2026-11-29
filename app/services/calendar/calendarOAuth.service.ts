@@ -1,9 +1,24 @@
 import { randomUUID } from "node:crypto";
+import { getEnv } from "@/app/config/env.config";
 import { getMongoDb } from "@/setups/db/mongodb.setup";
 import { getGoogleOAuthClient } from "@/setups/calendar/googleCalendar.setup";
 import { encryptToken } from "@/app/services/calendar/tokenCrypto.service";
 
-export async function createCalendarConnectUrl(userId: string): Promise<string> {
+export function getCalendarAppOrigin(value: string): string {
+    const origin = new URL(value);
+    if (origin.protocol !== "http:" && origin.protocol !== "https:") {
+        throw new Error("Calendar app origin must use HTTP or HTTPS");
+    }
+    if (origin.hostname === "0.0.0.0" || origin.hostname === "[::]") {
+        return new URL(getEnv().GOOGLE_REDIRECT_URI).origin;
+    }
+    return origin.origin;
+}
+
+export async function createCalendarConnectUrl(
+    userId: string,
+    returnOrigin: string,
+): Promise<string> {
     const state = randomUUID();
     const db = await getMongoDb();
     await db
@@ -11,6 +26,7 @@ export async function createCalendarConnectUrl(userId: string): Promise<string> 
         .insertOne({
             state,
             userId,
+            returnOrigin,
             expiresAt: new Date(Date.now() + 10 * 60_000),
             createdAt: new Date(),
         });
@@ -20,6 +36,26 @@ export async function createCalendarConnectUrl(userId: string): Promise<string> 
         scope: ["https://www.googleapis.com/auth/calendar"],
         state,
     });
+}
+
+export async function getCalendarConnectReturnOrigin(
+    state: string,
+): Promise<string | undefined> {
+    const db = await getMongoDb();
+    const stateRow = await db.collection("calendarOAuthStates").findOne(
+        { state, expiresAt: { $gt: new Date() } },
+        { projection: { returnOrigin: 1 } },
+    );
+    if (typeof stateRow?.returnOrigin !== "string") return undefined;
+
+    const origin = new URL(stateRow.returnOrigin);
+    if (
+        (origin.protocol !== "http:" && origin.protocol !== "https:") ||
+        origin.origin !== stateRow.returnOrigin
+    ) {
+        return undefined;
+    }
+    return getCalendarAppOrigin(origin.origin);
 }
 
 export async function finishCalendarConnect(
