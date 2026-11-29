@@ -81,6 +81,12 @@ The repository includes a complete template in [`.env.example`](.env.example). I
 
 Never commit `.env.local` or real API credentials.
 
+### Clerk phone sign-in
+
+To let users sign in or register with a phone number, enable **Sign-in with phone** and **Sign-up with phone** in the Clerk Dashboard under **User & authentication → Phone**. Choose the phone verification method you want users to use (for example, SMS code). Then check the **SMS → Settings** country allowlist and enable the countries your users' numbers belong to; Clerk rejects OTP requests for countries that are disabled. The sign-in and sign-up pages use Clerk's prebuilt components, which show the enabled methods automatically.
+
+## ***add your ip address in next.config.ts - allowedDevOrigins: ["192.168.122.182",] <--- here***
+
 ## Available Scripts
 
 ```bash
