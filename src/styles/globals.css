@@ -403,6 +403,31 @@ select:active {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
 }
+.today-track {
+    --slide-w: min(86vw, 22rem);
+    --gap: 1rem;
+    position: relative; display: flex; width: calc(100% + 2rem); flex: 1 1 auto; min-height: 0; align-items: center; gap: var(--gap);
+    overflow-x: auto; overflow-y: hidden; margin-inline: -1rem; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; touch-action: pan-x pan-y;
+}
+.today-track::-webkit-scrollbar { display: none; }
+.today-track-spacer { flex: 0 0 max(0px, calc((100% - var(--slide-w)) / 2 - var(--gap))); height: 1px; }
+.today-slide { flex: 0 0 var(--slide-w); height: min(70dvh, 36rem); max-height: 100%; overflow: hidden; scroll-snap-align: center; scroll-snap-stop: always; transform: scale(.92); opacity: .55; transition: transform 180ms ease, opacity 180ms ease; content-visibility: auto; }
+.today-slide.is-active { transform: scale(1); opacity: 1; }
+.today-card-content { height: 100%; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; background: var(--background); }
+.today-track[data-dragging="true"] { cursor: grabbing; user-select: none; }
+.flashcard-flip { display: grid; perspective: 900px; transform-style: preserve-3d; }
+.flashcard-face { grid-area: 1 / 1; backface-visibility: hidden; transition: transform 300ms ease, opacity 300ms ease; }
+.flashcard-back { transform: rotateY(180deg); }
+.flashcard-flip.is-flipped .flashcard-front { transform: rotateY(-180deg); }
+.flashcard-flip.is-flipped .flashcard-back { transform: rotateY(0); }
+@media (min-width: 640px) and (max-width: 1023px) { .today-track { --slide-w: min(60vw, 26rem); } }
+@media (min-width: 1024px) { .today-track { --slide-w: 28rem; } }
+@media (max-width: 639px) { .today-dialog { animation: today-open 180ms ease-out; } }
+@keyframes today-open { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes today-bubble-pulse { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.08); } }
+.today-bubble-pulse { animation: today-bubble-pulse 500ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .today-slide { transition: none; } .today-dialog { animation: none; } .flashcard-face { transform: none !important; transition: opacity 80ms linear; } .flashcard-front { opacity: 1; } .flashcard-back { opacity: 0; } .flashcard-flip.is-flipped .flashcard-front { opacity: 0; } .flashcard-flip.is-flipped .flashcard-back { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .today-bubble-pulse { animation: none; } }
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
