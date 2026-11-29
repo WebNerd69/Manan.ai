@@ -321,7 +321,7 @@ async function main(): Promise<void> {
                     .map((address) => `http://${address.address}:${env.PORT}`),
             ),
         ];
-        logger.info("Manan AI server listening", { urls: [...new Set(localUrls)], dev });
+        logger.info("Manan AI server listening", { urls: [...new Set(localUrls)].join(", "), dev });
     });
 }
 

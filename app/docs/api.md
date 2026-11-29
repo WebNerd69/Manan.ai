@@ -111,6 +111,15 @@ curl http://localhost:3000/api/chat/sessions -H 'Authorization: Bearer <clerk-se
 curl http://localhost:3000/api/chat/sessions/<session-id>/messages -H 'Authorization: Bearer <clerk-session-token>'
 ```
 
+## Today digest
+
+`GET /api/digest?range=today|week&tz=<IANA timezone>` aggregates the authenticated user's latest accepted graph outputs and user-scoped tasks. `today` uses local midnight boundaries in the requested valid timezone, then the user's saved timezone, then UTC. `week` covers the seven 24-hour periods ending at request time. The response includes `range`, `timezone`, `generatedAt`, `decks`, `todoLists`, `lists`, and aggregate `counts`; item IDs are stable across refetches. Older runs and manager-rejected attempts are omitted.
+
+```sh
+curl 'http://localhost:3000/api/digest?range=today&tz=Asia%2FKolkata' \
+  -H 'Authorization: Bearer <clerk-session-token>'
+```
+
 ## Tasks and settings
 
 Work Meeting tasks are scoped to the authenticated user. Filter by conversation with `GET /api/tasks?conversationId=...`; update task completion or details with `PATCH /api/tasks` and a `taskId` plus fields to change. User preferences are read/updated at `GET/PATCH /api/settings`; fields are `outputLanguage`, `timezone`, `spokenLanguages`, and `keyterms`.
@@ -141,7 +150,7 @@ curl http://localhost:3000/api/calendar/connect -H 'Authorization: Bearer <clerk
 ```
 
 Open the returned calendar authorization URL. Google redirects to `/api/calendar/callback` after consent.
-The callback flushes pending reminders and redirects to `/reminders?calendar=connected` (or `?calendar=error` on failure). The reminder page removes the query parameter after showing the toast.
+The callback flushes pending reminders and redirects back to the app origin that initiated the connection with `/reminders?calendar=connected` (or `?calendar=error` on failure). The reminder page removes the query parameter after showing the toast.
 
 Undo a reminder by its database ID. If it already has a Google Calendar event, the service deletes that event and marks the reminder as `undone`:
 

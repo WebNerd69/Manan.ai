@@ -8,6 +8,7 @@ import { PageHeader } from "@src/components/layout/PageHeader";
 import { useConversations } from "@src/hooks/useConversations";
 import { conversationId } from "@src/types/client";
 import { copy } from "@src/lib/copy";
+import { TodayBubble } from "@src/components/today/TodayBubble";
 const categoryLabel: Record<string, string> = {
     classroom: "Classroom",
     workMeeting: "Work meeting",
@@ -45,7 +46,7 @@ export function Dashboard() {
         [category, conversations.data, query],
     );
     return (
-        <div className="mx-auto max-w-5xl p-5 py-8 sm:p-8">
+        <div className="mx-auto max-w-5xl px-5 pt-8 pb-28 sm:px-8 sm:pt-8 sm:pb-28">
             <PageHeader
                 title="Your conversations"
                 description="A thoughtful record of what you learn, decide and explore."
@@ -165,6 +166,7 @@ export function Dashboard() {
                     })}
                 </div>
             )}
+            <TodayBubble />
         </div>
     );
 }

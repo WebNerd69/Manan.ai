@@ -1,0 +1,11 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { BookOpen, RotateCcw } from "lucide-react";
+import type { TodaySlide } from "@src/lib/digest";
+import { categoryDotClass } from "@src/lib/digest";
+
+export function FlashcardSlide({ slide, onRate }: { slide: Extract<TodaySlide, { kind: "flashcard" }>; onRate: (known: boolean) => void }) {
+  const [flipped, setFlipped] = useState(false);
+  return <><div className="flex items-center gap-2 text-xs text-muted-foreground"><BookOpen className="size-4" />Flashcard<span className="ml-auto">Card {slide.cardIndex} of {slide.deckSize}</span></div><Link href={`/conversations/${encodeURIComponent(slide.conversationId)}`} className="mt-2 inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:underline"><span aria-hidden="true" className={`size-2 rounded-full ${categoryDotClass(slide.category)}`} />{slide.title}</Link><button type="button" aria-label={flipped ? "Show question" : "Flip card to show answer"} aria-pressed={flipped} onClick={() => setFlipped((value) => !value)} className={`flashcard-flip mt-2 w-full rounded-lg border text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${flipped ? "is-flipped" : ""}`}><span aria-hidden={flipped} className="flashcard-face flashcard-front flex min-h-52 flex-col items-center justify-center p-6"><span className="rounded-full border px-3 py-1 text-xs text-muted-foreground">{slide.card.topic}</span><span className="mt-5 text-lg font-medium">{slide.card.question}</span><span className="mt-5 text-xs text-muted-foreground">Tap to reveal answer</span></span><span className="flashcard-face flashcard-back flex min-h-52 flex-col items-center justify-center p-6" aria-hidden={!flipped}><span className="text-lg font-medium">{slide.card.answer}</span><span className="mt-5 text-xs text-muted-foreground"><RotateCcw className="inline size-3" /> Show question</span></span></button>{flipped && <div className="mt-3 grid grid-cols-2 gap-2"><button onClick={() => onRate(true)} className="min-h-10 rounded-lg border text-sm hover:bg-muted">Got it</button><button onClick={() => onRate(false)} className="min-h-10 rounded-lg border text-sm hover:bg-muted">Review again</button></div>}</>;
+}

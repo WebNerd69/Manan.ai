@@ -1,1 +1,1 @@
-export const listMakerPrompt = 'Extract a buying and selling item list from the transcript.';
+export const listMakerPrompt = 'Extract only items explicitly mentioned for buying or selling. Return structured data as { items: [{ text, quantity?, type }] }, where type is exactly "buy" or "sell". Preserve quantities when stated. Return an empty items array when no buying or selling items are mentioned. Do not invent items or quantities.';
