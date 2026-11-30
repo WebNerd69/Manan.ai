@@ -7,6 +7,7 @@ import { createResearchSession, enforceClaimEvidence, type IdeaProfile } from "@
 import { IdeaProfileSchema } from "../similarProductsResearcher/similarProductsResearcher.schema";
 import { SummaryGenStructuredSchema, type SummaryGenStructured } from "./summaryGen.schema";
 import { summaryGenPrompt } from "./summaryGen.prompt";
+import { isConfigured } from "@/app/config/features.config";
 
 const SummaryGenModelSchema = SummaryGenStructuredSchema.extend({
     alternateApproachesSuggested: z.array(z.object({
@@ -71,7 +72,8 @@ export async function runSummaryGen(state: MainStateType): Promise<AgentNodeResu
     session.dropClaims(dropped);
     const structured = SummaryGenStructuredSchema.parse({ ...result, coreIdea, personalisedSummary, alternateApproachesSuggested, researchTrace: session.snapshot(), flags: sources.length ? [] : ["limited_results"] });
     const markdown = renderSummaryGenMarkdown(structured);
-    const output = AgentOutputSchema.parse({ nodeId: "summaryGenAgent", title: "Summary", markdown, structured, language: state.outputLanguage, flags: structured.flags.map((type) => ({ type: "research_unavailable", text: "Alternate approach research was limited", reason: type })), sources: [...allowed], attempt: (state.retryCount.brainstorming ?? 0) + 1 });
+    const tavilyMissing = !isConfigured("tavily");
+    const output = AgentOutputSchema.parse({ nodeId: "summaryGenAgent", title: "Summary", markdown, structured, language: state.outputLanguage, flags: structured.flags.map((type) => ({ type: "research_unavailable", text: tavilyMissing ? "Tavily API key not set" : "Alternate approach research was limited", reason: tavilyMissing ? "Tavily API key not set; external research is unavailable." : type })), sources: [...allowed], attempt: (state.retryCount.brainstorming ?? 0) + 1 });
     await saveAgentOutput({ userId: state.userId, conversationId: state.conversationId, runId: state.runId, category: "brainstorming", output });
     return { agentOutputs: { summaryGenAgent: output } };
 }

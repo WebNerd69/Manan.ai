@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { WebSocket, type RawData } from "ws";
 import { z } from "zod";
 import { getEnv } from "@/app/config/env.config";
+import { assertConfigured } from "@/app/config/features.config";
 
 const AssemblyTurnSchema = z
     .object({
@@ -39,8 +40,7 @@ export class AssemblyAiRealtimeSession {
         options: { languageCodes?: string[]; keyterms?: string[]; onClosed?: () => void } = {},
     ) {
         const env = getEnv();
-        if (!env.ASSEMBLYAI_API_KEY)
-            throw new Error("Missing required environment variable ASSEMBLYAI_API_KEY");
+        assertConfigured("assemblyai");
         const params = new URLSearchParams({
             sample_rate: "16000",
             encoding: "pcm_s16le",

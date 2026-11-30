@@ -1,10 +1,10 @@
 import { google } from "googleapis";
 import { getEnv } from "@/app/config/env.config";
+import { assertConfigured } from "@/app/config/features.config";
 
 export function getGoogleOAuthClient() {
     const env = getEnv();
-    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)
-        throw new Error("Google Calendar OAuth credentials are not configured");
+    assertConfigured("googleCalendar");
     return new google.auth.OAuth2(
         env.GOOGLE_CLIENT_ID,
         env.GOOGLE_CLIENT_SECRET,

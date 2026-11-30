@@ -3,8 +3,13 @@ vi.mock("@/app/config/env.config", () => ({ getEnv: () => ({ TAVILY_API_KEY: "te
 import { extractTavily, searchTavily } from "./tavily.setup";
 
 describe("Tavily setup boundary", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  const originalTavilyKey = process.env.TAVILY_API_KEY;
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    if (originalTavilyKey === undefined) delete process.env.TAVILY_API_KEY; else process.env.TAVILY_API_KEY = originalTavilyKey;
+  });
   it("uses documented advanced search, domain, result-count and recency parameters", async () => {
+    process.env.TAVILY_API_KEY = "test-key";
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [{ title: "Page", url: "https://docs.example/page", content: "Relevant", score: 0.9, published_date: "2026-10-20" }] }) });
     vi.stubGlobal("fetch", fetchMock);
     const results = await searchTavily("live transcription API 2026", ["docs.example"], { searchDepth: "advanced", maxResults: 9, excludeDomains: ["spam.example"], timeRange: "year", timeoutMs: 1_500 });
@@ -15,6 +20,7 @@ describe("Tavily setup boundary", () => {
     expect(results[0]?.score).toBe(0.9);
   });
   it("extracts selected URLs in markdown with advanced depth", async () => {
+    process.env.TAVILY_API_KEY = "test-key";
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [{ url: "https://docs.example/page", raw_content: "Full page", content: "Full page" }], failed_results: [] }) });
     vi.stubGlobal("fetch", fetchMock);
     const result = await extractTavily(["https://docs.example/page", "https://docs.example/page"], "official documentation", { extractDepth: "advanced", timeoutMs: 1_500 });

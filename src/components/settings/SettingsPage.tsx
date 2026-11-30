@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { UserProfile } from "@clerk/nextjs";
+import { useClerkConfigured, useFeatureConfigured } from "@src/providers/clerk-safe";
 import { useTheme } from "next-themes";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -16,6 +17,8 @@ import { languageName } from "@src/lib/languages";
 import { apiRequest } from "@src/lib/apiClient";
 
 export function SettingsPage() {
+    const clerkConfigured = useClerkConfigured();
+    const calendarConfigured = useFeatureConfigured("googleCalendar");
     const { setTheme, theme } = useTheme();
     const settings = useSettings();
     const capabilities = useCapabilities();
@@ -133,6 +136,8 @@ export function SettingsPage() {
             );
         }
     }
+
+    if (!clerkConfigured) return <div className="mx-auto max-w-3xl p-5 py-8 sm:p-8"><PageHeader title="Settings" description="Choose how Manan transcribes and organizes your notes." /><div className="space-y-3 rounded-xl border p-5 text-sm text-muted-foreground"><p>Authentication key not set. Sign-in is required to load personal settings.</p>{!calendarConfigured && <p>Google Calendar credentials not set. Calendar connect is disabled.</p>}</div></div>;
 
     return (
         <div className="mx-auto max-w-3xl p-5 py-8 sm:p-8">
@@ -309,7 +314,7 @@ export function SettingsPage() {
                                 variant="outline"
                                 onClick={() => calendarConnect.mutate()}
                                 disabled={
-                                    calendarConnect.isPending || calendarStatus.isPending
+                                    calendarConnect.isPending || calendarStatus.isPending || !calendarConfigured
                                 }
                             >
                                 {calendarConnect.isPending
@@ -319,10 +324,11 @@ export function SettingsPage() {
                         )}
                     </div>
                 </div>
+                {!calendarConfigured && <p role="status" className="mt-3 text-sm text-muted-foreground">Google Calendar credentials not set. Calendar connect is disabled.</p>}
             </section>
             <div className="mt-8">
                 <h2 className="mb-3 text-lg font-semibold">Account</h2>
-                <UserProfile routing="hash" />
+            {clerkConfigured ? <UserProfile routing="hash" /> : <p className="rounded-xl border p-4 text-sm text-muted-foreground">Authentication key not set. Account management is unavailable.</p>}
             </div>
         </div>
     );

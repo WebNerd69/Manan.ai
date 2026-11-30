@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getEnv } from "@/app/config/env.config";
 import { withExponentialBackoff } from "@/types/lib/retry";
+import { assertConfigured } from "@/app/config/features.config";
 
 const HttpUrlSchema = z.string().url().refine((value) => ["http:", "https:"].includes(new URL(value).protocol));
 const TavilyResultSchema = z.object({
@@ -28,8 +29,8 @@ export type TavilySearchOptions = {
 };
 
 async function tavilyRequest<T>(endpoint: "search" | "extract", body: Record<string, unknown>, schema: z.ZodType<T>, timeoutMs = 20_000): Promise<T> {
+    assertConfigured("tavily");
     const apiKey = getEnv().TAVILY_API_KEY;
-    if (!apiKey) throw new Error("Missing required environment variable TAVILY_API_KEY");
     return withExponentialBackoff(async () => {
         const response = await fetch(`https://api.tavily.com/${endpoint}`, {
             method: "POST",

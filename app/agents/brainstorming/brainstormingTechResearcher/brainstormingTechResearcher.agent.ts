@@ -7,6 +7,7 @@ import { createResearchSession, diversifyByDomain, enforceClaimEvidence, resultT
 import { IdeaProfileSchema } from "../similarProductsResearcher/similarProductsResearcher.schema";
 import { BrainstormingTechStructuredSchema, type BrainstormingTechStructured } from "./brainstormingTechResearcher.schema";
 import { brainstormingTechResearcherPrompt } from "./brainstormingTechResearcher.prompt";
+import { isConfigured } from "@/app/config/features.config";
 
 const NeedsSchema = z.object({ areas: z.array(z.object({ name: z.string(), searchTerms: z.array(z.string()) })), mentionedTechnologies: z.array(z.object({ name: z.string(), transcriptQuote: z.string() })) });
 const TechnologyCandidatesSchema = z.object({ options: z.array(z.object({ name: z.string(), area: z.enum(["Modules and libraries", "Hardware", "Apps and services"]), query: z.string() })) });
@@ -159,7 +160,8 @@ export async function runBrainstormingTechResearcher(state: MainStateType): Prom
     if (sourcePages.some((source) => source.publishedDate && Number.isFinite(Date.parse(source.publishedDate)) && Date.parse(source.publishedDate) < Date.now() - 18 * 30 * 24 * 60 * 60 * 1000)) flags.push("older_sources");
     const structured = BrainstormingTechStructuredSchema.parse({ ...output, ideaProfile: profile, areas: normalizedAreas, mentionedAssessment, starterStack, researchTrace: session.snapshot(), flags });
     const markdown = renderTechMarkdown(structured);
-    const agentOutput = AgentOutputSchema.parse({ nodeId: "brainstormingTechResearcherAgent", title: "Technology research", markdown, structured, language: state.outputLanguage, flags: flags.map((type) => ({ type: type === "limited_results" ? "needs_review" : "research_unavailable", text: type === "limited_results" ? "Some capability areas need more options" : "Research unavailable", reason: type })), sources: [...allowed], attempt: (state.retryCount.brainstorming ?? 0) + 1 });
+    const tavilyMissing = !isConfigured("tavily");
+    const agentOutput = AgentOutputSchema.parse({ nodeId: "brainstormingTechResearcherAgent", title: "Technology research", markdown, structured, language: state.outputLanguage, flags: flags.map((type) => ({ type: type === "limited_results" ? "needs_review" : "research_unavailable", text: type === "limited_results" ? "Some capability areas need more options" : tavilyMissing ? "Tavily API key not set" : "Research unavailable", reason: type === "research_unavailable" && tavilyMissing ? "Tavily API key not set; research is unavailable." : type })), sources: [...allowed], attempt: (state.retryCount.brainstorming ?? 0) + 1 });
     await saveAgentOutput({ userId: state.userId, conversationId: state.conversationId, runId: state.runId, category: "brainstorming", output: agentOutput });
     return { agentOutputs: { brainstormingTechResearcherAgent: agentOutput } };
 }

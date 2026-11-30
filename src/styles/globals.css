@@ -3,6 +3,9 @@
 @import "@xyflow/react/dist/style.css";
 
 :root {
+    --font-geist: Inter, ui-sans-serif, system-ui, sans-serif;
+    --font-devanagari: ui-sans-serif, system-ui, sans-serif;
+    --font-bengali: ui-sans-serif, system-ui, sans-serif;
     --background: oklch(0.99 0.002 260);
     --foreground: oklch(0.19 0.01 260);
     --card: oklch(1 0 0);
