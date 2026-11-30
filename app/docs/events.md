@@ -29,6 +29,9 @@ The browser listener asks for microphone permission, captures through the AudioW
 | `classification:needs_category` | `{ candidates, confidence, message }` | Human choice required when confidence is low |
 | `graph:node-status` | `{ node, status, attempt }` | Per-node progress |
 | `run:completed` | `{ runId, status, outputs }` | Final run status |
-| `chat:token` | `{ token }` | Incremental chat response |
-| `chat:sources` | `{ sources: [{ conversationId, outputId, sourceNode?, title }] }` | Cite retrieved output and open its workspace tab |
+| `chat:sources` | `{ sources: [{ conversationId, outputId, sourceNode?, title, section?, externalUrls[] }] }` | Only emitted when the agent used App Context retrieval; sources appear above the answer |
+| `chat:token` | `{ token }` | Incremental Markdown response |
+| `chat:title` | `{ title }` | First assistant reply's title; emitted once after atomic title lock |
+| `chat:amendment` | `{ id, instruction, type, status }` | A chat-only instruction was appended; UI offers Undo |
+| `chat:done` | `{ sessionId }` | Exchange was persisted |
 | `error` | `{ error: { code, message } }` | Stream failure |

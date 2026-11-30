@@ -23,6 +23,8 @@ import { useChatSessions } from "@src/hooks/useChat";
 import { SetupBanner } from "@src/components/feedback/SetupBanner";
 import type { Feature } from "@/app/config/features.config";
 import { useClerkConfigured } from "@src/providers/clerk-safe";
+import { useQueryClient } from "@tanstack/react-query";
+import { prefetchChatMessages } from "@src/hooks/useChat";
 
 const links = [
     { href: "/dashboard", label: "Dashboard", icon: Home },
@@ -36,6 +38,7 @@ export function AppShell({ children, features }: { children: React.ReactNode; fe
     const clerkConfigured = useClerkConfigured();
     const searchParams = useSearchParams();
     const sessions = useChatSessions(clerkConfigured);
+    const queryClient = useQueryClient();
     const [recentsOpen, setRecentsOpen] = useState(pathname === "/chat");
     const { setTheme, theme } = useTheme();
     return (
@@ -106,13 +109,15 @@ export function AppShell({ children, features }: { children: React.ReactNode; fe
                                     <Link
                                         key={item.sessionId}
                                         href={`/chat?session=${encodeURIComponent(item.sessionId)}`}
-                                        title={item.lastMessage || "Conversation"}
+                                        title={item.lastMessagePreview || item.title}
+                                        onPointerEnter={() => void prefetchChatMessages(queryClient, item.sessionId)}
+                                        onTouchStart={() => void prefetchChatMessages(queryClient, item.sessionId)}
                                         className={cn(
                                             "block truncate rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
                                             pathname === "/chat" && searchParams.get("session") === item.sessionId && "bg-accent text-foreground",
                                         )}
                                     >
-                                        {item.lastMessage || "Conversation"}
+                                        {item.title}
                                     </Link>
                                 ))
                             )}

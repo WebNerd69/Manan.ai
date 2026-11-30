@@ -10,7 +10,9 @@
     "test": "vitest run",
     "run:graph": "tsx app/scripts/runGraph.ts",
     "generate:agents": "tsx app/scripts/generateAgentScaffold.ts",
-    "backfill:list-items": "tsx app/scripts/backfillListItems.ts"
+    "backfill:list-items": "tsx app/scripts/backfillListItems.ts",
+    "migrate:chat-titles": "tsx app/scripts/migrateChatTitles.ts",
+    "backfill:rag-documents": "tsx app/scripts/backfillRagDocuments.ts"
   },
   "dependencies": {
     "@clerk/backend": "^2.20.0",

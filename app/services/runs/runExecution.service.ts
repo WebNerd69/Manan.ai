@@ -7,6 +7,8 @@ import { getConversation } from "@/repositories/conversations.repository";
 import { getLangGraphCheckpointer } from "@/setups/graph/langgraphCheckpointer.setup";
 import { getMongoDb } from "@/setups/db/mongodb.setup";
 import { appendRunEvent } from "./runEvents.service";
+import { reindexConversation } from "@/services/appContext/appContext.service";
+import { logger } from "@/types/lib/logger";
 
 export type ExecuteRunInput = {
     userId: string;
@@ -112,6 +114,8 @@ export async function executeRun(input: ExecuteRunInput): Promise<void> {
             { _id: new ObjectId(conversationId), userId, activeRunId: runId },
             { $set: { status: finalState.status, category: finalState.category, ...(finalState.subCategory ? { subCategory: finalState.subCategory } : {}), latestRunId: runId, updatedAt: new Date() }, $unset: { activeRunId: "" } },
         );
+        try { await reindexConversation(userId, conversationId); }
+        catch (error) { logger.warn("Conversation completed but App Context re-index failed", { conversationId, message: error instanceof Error ? error.message : String(error) }); }
     } catch (error) {
         if (!db) return;
         const message = error instanceof Error ? error.message : "Run failed";

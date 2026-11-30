@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, Send, Square, SlidersHorizontal } from "lucide-react";
+import { LoaderCircle, Plus, Send, Square, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@src/components/ui/button";
 import { Textarea } from "@src/components/ui/textarea";
@@ -11,14 +11,17 @@ import { MarkdownView } from "@src/components/outputs/MarkdownView";
 import {
     chatMessagesKey,
     chatSessionsKey,
+    chatAmendmentsKey,
+    revokeChatAmendment,
+    useChatAmendments,
     useChatMessages,
     useChatStream,
 } from "@src/hooks/useChat";
 import { useConversations } from "@src/hooks/useConversations";
-import { workspaceSourceHref } from "@src/lib/sourceCitation";
 import { conversationId } from "@src/types/client";
 import { resolveChatConversationScope } from "@src/lib/chatScope";
 import { useClerkConfigured, useFeatureConfigured } from "@src/providers/clerk-safe";
+import { SourceCitations } from "@src/components/chat/SourceCitations";
 
 const suggestions = [
     "What formulas did we cover?",
@@ -33,15 +36,43 @@ export function ChatPage() {
     const router = useRouter();
     const conversations = useConversations(clerkConfigured);
     const [sessionId, setSessionId] = useState("");
+    const [isNew, setIsNew] = useState(false);
+    const [hasSentMessage, setHasSentMessage] = useState(false);
     const [scope, setScope] = useState("");
     const [scopeOpen, setScopeOpen] = useState(false);
+    const [notesOpen, setNotesOpen] = useState(false);
+    const [undoneAmendmentId, setUndoneAmendmentId] = useState<string>();
     const [draft, setDraft] = useState("");
     const [inputExpanded, setInputExpanded] = useState(false);
     const [suggestionIndex, setSuggestionIndex] = useState(0);
     const [pendingUserMessage, setPendingUserMessage] = useState<string>();
     const inputRef = useRef<HTMLTextAreaElement>(null);
+    const messageScrollRef = useRef<HTMLDivElement>(null);
+    const shouldFollowLatestRef = useRef(true);
+    const newChatIdsRef = useRef(new Set<string>());
     const chat = useChatStream();
-    const messages = useChatMessages(sessionId, clerkConfigured);
+    const messages = useChatMessages(sessionId, clerkConfigured, isNew);
+    const amendments = useChatAmendments(sessionId, clerkConfigured && (!isNew || hasSentMessage));
+
+    useLayoutEffect(() => {
+        shouldFollowLatestRef.current = true;
+    }, [sessionId]);
+
+    useLayoutEffect(() => {
+        const messageList = messageScrollRef.current;
+        if (messageList && shouldFollowLatestRef.current) {
+            messageList.scrollTop = messageList.scrollHeight;
+        }
+    }, [sessionId, messages.data, messages.isPending, pendingUserMessage, chat.streamText, chat.sources, chat.amendment]);
+
+    useEffect(() => {
+        if (!chat.title) return;
+        queryClient.setQueryData<{ sessions: Array<{ sessionId: string; title: string; updatedAt: string; isNew?: boolean }> }>(chatSessionsKey, (current) => current ? ({ sessions: current.sessions.map((item) => item.sessionId === sessionId ? { ...item, title: chat.title!, isNew: false } : item) }) : current);
+    }, [chat.title, queryClient, sessionId]);
+
+    useEffect(() => {
+        if (chat.amendment) void queryClient.invalidateQueries({ queryKey: chatAmendmentsKey(sessionId) });
+    }, [chat.amendment, queryClient, sessionId]);
 
     useEffect(() => {
         const timer = window.setInterval(() => {
@@ -65,18 +96,31 @@ export function ChatPage() {
     useEffect(() => {
         const requestedSession = searchParams.get("session");
         const isNew = searchParams.get("new") === "1";
+        const storedSession = sessionStorage.getItem("manan-chat-session");
         const next =
             requestedSession ||
             (isNew
                 ? crypto.randomUUID()
-                : sessionStorage.getItem("manan-chat-session") || crypto.randomUUID());
+                : storedSession || crypto.randomUUID());
+        if (isNew) newChatIdsRef.current.add(next);
+        const isClientNew = isNew || (!requestedSession && (!storedSession || newChatIdsRef.current.has(next) || sessionStorage.getItem("manan-chat-new-session") === next));
         sessionStorage.setItem("manan-chat-session", next);
+        if (isClientNew) sessionStorage.setItem("manan-chat-new-session", next);
         setSessionId(next);
+        setIsNew(isClientNew);
+        setHasSentMessage(false);
         setDraft("");
         setPendingUserMessage(undefined);
-        chat.cancel();
+        chat.reset();
+        if (isClientNew) {
+            void queryClient.cancelQueries({ queryKey: chatSessionsKey });
+            queryClient.setQueryData(chatMessagesKey(next), []);
+            queryClient.setQueryData<{ sessions: Array<{ sessionId: string; title: string; updatedAt: string; isNew?: boolean }> }>(chatSessionsKey, (current) => ({
+                sessions: [{ sessionId: next, title: "New chat", updatedAt: new Date().toISOString(), isNew: true }, ...(current?.sessions ?? []).filter((item) => item.sessionId !== next)],
+            }));
+        }
         if (isNew) router.replace("/chat");
-    }, [chat.cancel, router, searchParams]);
+    }, [chat.reset, queryClient, router, searchParams]);
 
     useEffect(() => {
         if (!conversations.data) return;
@@ -92,16 +136,25 @@ export function ChatPage() {
         event.preventDefault();
         const content = draft.trim();
         if (!content || !sessionId || chat.streaming || !geminiConfigured || !clerkConfigured) return;
+        shouldFollowLatestRef.current = true;
         setDraft("");
         setPendingUserMessage(content);
+        setUndoneAmendmentId(undefined);
         try {
-            await chat.send({
+            const result = await chat.send({
                 message: content,
                 sessionId,
                 ...(scope ? { conversationId: scope } : {}),
             });
+            const createdAt = new Date().toISOString();
+            setHasSentMessage(true);
+            queryClient.setQueryData<Array<{ _id: string; sessionId: string; role: "user" | "assistant"; content: string; sources?: typeof result.sources; createdAt: string }>>(chatMessagesKey(sessionId), (current) => [
+                ...(current ?? []),
+                { _id: crypto.randomUUID(), sessionId, role: "user", content, createdAt },
+                { _id: crypto.randomUUID(), sessionId, role: "assistant", content: result.answer, sources: result.sources, createdAt },
+            ]);
+            if (sessionStorage.getItem("manan-chat-new-session") === sessionId) sessionStorage.removeItem("manan-chat-new-session");
             await Promise.all([
-                queryClient.invalidateQueries({ queryKey: chatMessagesKey(sessionId) }),
                 queryClient.invalidateQueries({ queryKey: chatSessionsKey }),
             ]);
             setPendingUserMessage(undefined);
@@ -116,9 +169,27 @@ export function ChatPage() {
         }
     }
 
+    function startNewChat() {
+        const next = crypto.randomUUID();
+        newChatIdsRef.current.add(next);
+        sessionStorage.setItem("manan-chat-session", next);
+        sessionStorage.setItem("manan-chat-new-session", next);
+        setSessionId(next);
+        setIsNew(true);
+        setHasSentMessage(false);
+        setDraft("");
+        setUndoneAmendmentId(undefined);
+        setPendingUserMessage(undefined);
+        chat.reset();
+        setScope("");
+        void queryClient.cancelQueries({ queryKey: chatSessionsKey });
+        queryClient.setQueryData(chatMessagesKey(next), []);
+        queryClient.setQueryData<{ sessions: Array<{ sessionId: string; title: string; updatedAt: string; isNew?: boolean }> }>(chatSessionsKey, (current) => ({ sessions: [{ sessionId: next, title: "New chat", updatedAt: new Date().toISOString(), isNew: true }, ...(current?.sessions ?? []).filter((item) => item.sessionId !== next)] }));
+        window.requestAnimationFrame(() => inputRef.current?.focus());
+    }
+
     const currentMessages = messages.data ?? [];
-    const isNewChat =
-        !messages.isPending && currentMessages.length === 0 && !pendingUserMessage;
+    const isNewChat = isNew && currentMessages.length === 0 && !pendingUserMessage;
     const longInput = draft.length > 90;
 
     if (!clerkConfigured) return <section className="mx-auto max-w-3xl p-6 sm:p-10"><h1 className="text-2xl font-semibold">Chat</h1><p className="mt-3 rounded-xl border p-4 text-sm">Authentication key not set. Sign-in is required to load chat history.</p>{!geminiConfigured && <p className="mt-3 rounded-xl border p-4 text-sm">Google API key not set. Chat is disabled.</p>}</section>;
@@ -127,12 +198,20 @@ export function ChatPage() {
         <div className="relative mx-auto flex h-[calc(100dvh-4rem)] max-w-6xl flex-col overflow-hidden p-4 sm:p-8">
             {!geminiConfigured && <p role="status" className="mb-3 rounded-xl border p-3 text-sm">Google API key not set. Chat is disabled.</p>}
             <header className="pointer-events-none absolute right-4 top-4 z-10 sm:right-8 sm:top-8">
-                {chat.streaming && (
+                <div className="pointer-events-auto flex items-center gap-2">
+                    <Button variant="ghost" className="min-h-11 px-3 text-xs" onClick={startNewChat}><Plus className="mr-1 size-4" />New chat</Button>
+                    <div className="relative">
+                        <Button variant="ghost" className="min-h-11 px-3 text-xs text-muted-foreground" aria-expanded={notesOpen} onClick={() => setNotesOpen((open) => !open)}>Chat notes ({amendments.data?.amendments.length ?? 0})</Button>
+                        {notesOpen && <div className="absolute right-0 top-full mt-2 w-72 max-h-72 overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg">
+                            {!amendments.data?.amendments.length ? <p className="p-3 text-sm text-muted-foreground">No chat notes yet.</p> : amendments.data.amendments.map((note) => <div key={note.id} className="flex items-start gap-2 border-b p-2 last:border-0"><p className="min-w-0 flex-1 text-xs">{note.instruction}</p><Button variant="ghost" className="min-h-11 px-2 text-xs" onClick={() => void revokeChatAmendment(sessionId, note.id).then(() => queryClient.invalidateQueries({ queryKey: chatAmendmentsKey(sessionId) }))}>Revoke</Button></div>)}
+                        </div>}
+                    </div>
+                    {chat.streaming && (
                     <Button
                         variant="outline"
                         className="pointer-events-auto"
                         onClick={() => {
-                            chat.cancel();
+        chat.reset();
                             setPendingUserMessage(undefined);
                         }}
                     >
@@ -140,14 +219,20 @@ export function ChatPage() {
                         Stop
                     </Button>
                 )}
+                </div>
             </header>
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden">
                 <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
                     <div
+                        ref={messageScrollRef}
                         className="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain pb-5"
                         aria-live="polite"
+                        onScroll={(event) => {
+                            const element = event.currentTarget;
+                            shouldFollowLatestRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+                        }}
                     >
-                        {messages.isPending && sessionId && (
+                        {messages.isPending && sessionId && !isNew && (
                             <div className="space-y-3">
                                 <div className="h-14 animate-pulse rounded-lg bg-muted" />
                                 <div className="h-20 animate-pulse rounded-lg bg-muted" />
@@ -176,38 +261,12 @@ export function ChatPage() {
                                 className={
                                     message.role === "user"
                                         ? "ml-auto max-w-[90%] rounded-xl bg-muted p-3 sm:max-w-[80%]"
-                                        : "max-w-full rounded-xl border p-3 sm:p-4"
+                                        : "max-w-full p-2 sm:p-3 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto"
                                 }
                             >
-                                <p className="mb-2 text-xs font-medium text-muted-foreground">
-                                    {message.role === "user" ? "You" : "Manan"}
-                                </p>
+                                {message.role === "user" && <p className="mb-2 text-xs font-medium text-muted-foreground">You</p>}
+                                {message.role === "assistant" && message.sources && <SourceCitations sources={message.sources} />}
                                 <MarkdownView markdown={message.content} />
-                                {message.sources && message.sources.length > 0 && (
-                                    <div className="mt-4 border-t pt-3">
-                                        <p className="mb-2 text-xs font-medium text-muted-foreground">
-                                            Sources
-                                        </p>
-                                        <ul className="space-y-1">
-                                            {message.sources.map(
-                                                (source, sourceIndex) => (
-                                                    <li
-                                                        key={`${source.outputId}-${sourceIndex}`}
-                                                    >
-                                                        <a
-                                                            href={workspaceSourceHref(
-                                                                source,
-                                                            )}
-                                                            className="text-xs text-primary underline underline-offset-2"
-                                                        >
-                                                            {source.title}
-                                                        </a>
-                                                    </li>
-                                                ),
-                                            )}
-                                        </ul>
-                                    </div>
-                                )}
                             </article>
                         ))}
                         {pendingUserMessage && (
@@ -221,10 +280,8 @@ export function ChatPage() {
                                     </p>
                                 </article>
                                 {chat.streaming && (
-                                    <article className="rounded-xl border p-3 sm:p-4">
-                                        <p className="mb-2 text-xs font-medium text-muted-foreground">
-                                            Manan
-                                        </p>
+                                    <article className="max-w-full p-2 sm:p-3 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto">
+                                        <SourceCitations sources={chat.sources} />
                                         {chat.streamText ? (
                                             <MarkdownView markdown={chat.streamText} />
                                         ) : (
@@ -232,26 +289,11 @@ export function ChatPage() {
                                                 Thinking…
                                             </p>
                                         )}
-                                        {chat.sources.length > 0 && (
-                                            <ul className="mt-3 space-y-1 border-t pt-3">
-                                                {chat.sources.map((source) => (
-                                                    <li key={source.outputId}>
-                                                        <a
-                                                            href={workspaceSourceHref(
-                                                                source,
-                                                            )}
-                                                            className="text-xs text-primary underline"
-                                                        >
-                                                            {source.title}
-                                                        </a>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        )}
                                     </article>
                                 )}
                             </>
                         )}
+                        {chat.amendment && chat.amendment.id !== undoneAmendmentId && <div className="mb-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-muted px-3 text-xs text-muted-foreground">Added a note to this chat <button className="min-h-11 underline" onClick={() => { setUndoneAmendmentId(chat.amendment!.id); void revokeChatAmendment(sessionId, chat.amendment!.id).then(() => queryClient.invalidateQueries({ queryKey: chatAmendmentsKey(sessionId) })); }}>Undo</button></div>}
                     </div>
                     {chat.error && (
                         <p role="alert" className="mb-2 text-sm text-destructive">

@@ -1,26 +1,23 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/setups/auth/clerk.setup";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getMongoDb } from "@/setups/db/mongodb.setup";
 import {
     readSessionMemory,
     appendSessionMemory,
 } from "@/setups/memory/redisIrisAgentMemory.setup";
-import {
-    searchAppContext,
-    addToAppContext,
-} from "@/app/services/appContext/appContext.service";
 import { jsonError } from "@/app/services/http/response.service";
-import { ObjectId } from "mongodb";
 import { streamConversationAnswer } from "@/agents/conversationAgent/conversationAgent.agent";
 import { getConversation } from "@/repositories/conversations.repository";
 import { NotFoundError } from "@/types/lib/errors";
 import { logger } from "@/types/lib/logger";
+import { claimFirstChatTitle, generateChatTitle, lockFirstChatTitle } from "@/services/chat/title.service";
+import { ensureChatSession } from "@/services/chat/chat.service";
 
 const ChatRequestSchema = z.object({
     message: z.string().min(1).max(10_000),
-    sessionId: z.string().trim().min(1).max(128),
+    sessionId: z.uuidv4(),
     conversationId: z.string().optional(),
 }).strict();
 const encoder = new TextEncoder();
@@ -38,7 +35,6 @@ export async function POST(request: Request) {
         const memorySessionId = createHash("sha256")
             .update(`${userId}\u0000${input.sessionId}`)
             .digest("hex");
-        const contexts = await searchAppContext(userId, input.message, 6);
         let memory: unknown[] = [];
         try {
             memory = await readSessionMemory(memorySessionId);
@@ -48,18 +44,14 @@ export async function POST(request: Request) {
             });
         }
         const mongo = await getMongoDb();
+        await ensureChatSession(userId, input.sessionId);
         const history = await mongo
             .collection("chats")
-            .find({ userId, sessionId: input.sessionId })
+            .find({ userId, sessionId: input.sessionId, type: { $ne: "session" } })
             .sort({ createdAt: -1 })
             .limit(12)
             .toArray();
-        const promptContext = contexts.map((entry) => ({
-            id: entry.id,
-            title: entry.title,
-            conversationId: entry.conversationId,
-            markdown: entry.markdown,
-        }));
+        const promptContext: Array<{ id: string; title: string; conversationId: string; markdown: string }> = [];
         const prior = [
             ...history
                 .reverse()
@@ -70,21 +62,26 @@ export async function POST(request: Request) {
             async start(controller) {
                 try {
                     let answer = "";
-                    for await (const token of streamConversationAnswer({
+                    const userMessageId = randomUUID();
+                    let sources: Array<{ conversationId: string; outputId: string; sourceNode?: string; title: string; section?: string; externalUrls: string[] }> = [];
+                    for await (const event of streamConversationAnswer({
                         message: input.message,
                         context: promptContext,
                         memory: prior,
+                        userId,
+                        sessionId: input.sessionId,
+                        userMessageId,
                     })) {
-                        answer += token;
-                        controller.enqueue(sse("chat:token", { token }));
+                        if (event.type === "sources") {
+                            sources = event.sources;
+                            controller.enqueue(sse("chat:sources", { sources }));
+                        } else if (event.type === "amendment") {
+                            controller.enqueue(sse("chat:amendment", event.amendment));
+                        } else {
+                            answer += event.token;
+                            controller.enqueue(sse("chat:token", { token: event.token }));
+                        }
                     }
-                    const sources = contexts.filter((entry) => ObjectId.isValid(entry.conversationId)).map((entry) => ({
-                        conversationId: String(entry.conversationId),
-                        outputId: String(entry.id),
-                        sourceNode: entry.sourceNode,
-                        title: String(entry.title),
-                    }));
-                    controller.enqueue(sse("chat:sources", { sources }));
                     await mongo.collection("chats").insertMany([
                         {
                             userId,
@@ -92,6 +89,7 @@ export async function POST(request: Request) {
                             conversationId: input.conversationId,
                             role: "user",
                             content: input.message,
+                            messageId: userMessageId,
                             createdAt: new Date(),
                         },
                         {
@@ -104,6 +102,17 @@ export async function POST(request: Request) {
                             createdAt: new Date(),
                         },
                     ]);
+                    await mongo.collection("chats").updateOne({ userId, sessionId: input.sessionId, type: "session" }, { $set: { updatedAt: new Date(), lastMessagePreview: input.message.slice(0, 180) } });
+                    if (await claimFirstChatTitle(userId, input.sessionId)) {
+                        const titleHistory = await mongo.collection("chats").find({ userId, sessionId: input.sessionId, type: { $ne: "session" } }).sort({ createdAt: 1, _id: 1 }).limit(24).toArray();
+                        const firstUserMessage = titleHistory.find((row) => row.role === "user");
+                        const firstAssistantMessage = titleHistory.find((row) => row.role === "assistant");
+                        const title = await generateChatTitle(String(firstUserMessage?.content ?? input.message), String(firstAssistantMessage?.content ?? answer));
+                        if (await lockFirstChatTitle(userId, input.sessionId, title)) controller.enqueue(sse("chat:title", { title }));
+                        await mongo.collection("chats").updateOne({ userId, sessionId: input.sessionId, type: "session" }, { $set: { lastMessagePreview: input.message.slice(0, 180) } });
+                    } else {
+                        await mongo.collection("chats").updateOne({ userId, sessionId: input.sessionId, type: "session" }, { $set: { updatedAt: new Date(), lastMessagePreview: input.message.slice(0, 180) } });
+                    }
                     try {
                         await appendSessionMemory(memorySessionId, userId, "USER", input.message);
                         await appendSessionMemory(memorySessionId, userId, "ASSISTANT", answer);
@@ -112,28 +121,7 @@ export async function POST(request: Request) {
                             message: error instanceof Error ? error.message : String(error),
                         });
                     }
-                    if (
-                        /\b(save|add)\b.{0,30}\b(note|context|app context)\b/i.test(
-                            input.message,
-                        )
-                    ) {
-                        const conversationId =
-                            input.conversationId && ObjectId.isValid(input.conversationId)
-                                ? input.conversationId
-                                : `chat:${input.sessionId}`;
-                        await addToAppContext({
-                            userId,
-                            conversationId,
-                            category: "dayToDay",
-                            sourceNode: "conversationAgent",
-                            kind: "chat_saved_note",
-                            title: "Saved conversation note",
-                            markdown: `# Saved note\n\n${answer}`,
-                            contextSummary: answer.slice(0, 500),
-                            language: "English",
-                            createdAt: new Date().toISOString(),
-                        });
-                    }
+                    controller.enqueue(sse("chat:done", { sessionId: input.sessionId }));
                     controller.close();
                 } catch (error) {
                     controller.enqueue(

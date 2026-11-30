@@ -15,9 +15,11 @@ export async function GET(
     const sessionId = SessionIdSchema.parse(rawId);
     const userId = await requireUser();
     const db = await getMongoDb();
+    const owner = await db.collection("chats").findOne({ sessionId, userId: { $ne: userId } }, { projection: { _id: 1 } });
+    if (owner) return NextResponse.json({ error: { code: "NOT_FOUND", message: "Chat session not found" } }, { status: 404 });
     const messages = await db
       .collection("chats")
-      .find({ userId, sessionId })
+      .find({ userId, sessionId, type: { $ne: "session" } })
       .sort({ createdAt: 1, _id: 1 })
       .limit(200)
       .toArray();

@@ -25,7 +25,11 @@ export const ResearchProgressSchema = z.object({ node: z.string(), activity: z.s
 export const RunCompletedSchema = z.object({ runId: z.string(), status: z.enum(["completed", "needs_review", "insufficient_transcript"]), outputs: z.array(z.string()) });
 export const ReminderCreatedSchema = z.object({ reminderId: z.string(), title: z.string(), status: z.string(), undoToken: z.string().optional() });
 export const ChatTokenSchema = z.object({ token: z.string() });
-export const ChatSourcesSchema = z.object({ sources: z.array(z.object({ conversationId: z.string(), outputId: z.string(), sourceNode: z.string().optional(), title: z.string() })) });
+export const ChatSourcesSchema = z.object({ sources: z.array(z.object({ conversationId: z.string(), outputId: z.string(), sourceNode: z.string().optional(), title: z.string(), section: z.string().optional(), externalUrls: z.array(z.string().url().refine((url) => /^https?:\/\//iu.test(url))).default([]) })) });
+export const ChatTitleSchema = z.object({ title: z.string().min(1).max(120) });
+export const ChatAmendmentSchema = z.object({ id: z.string().uuid(), instruction: z.string().max(500), type: z.enum(["correction", "preference", "note"]), status: z.literal("active") });
+export const ChatDoneSchema = z.object({ sessionId: z.uuidv4() });
+export const ChatErrorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 export const SocketEventSchemas = {
   "session:ready": SessionReadySchema,
@@ -48,4 +52,8 @@ export const SseEventSchemas = {
   "run:completed": RunCompletedSchema,
   "chat:token": ChatTokenSchema,
   "chat:sources": ChatSourcesSchema,
+  "chat:title": ChatTitleSchema,
+  "chat:amendment": ChatAmendmentSchema,
+  "chat:done": ChatDoneSchema,
+  error: ChatErrorSchema,
 } as const;

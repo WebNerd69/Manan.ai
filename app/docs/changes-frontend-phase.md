@@ -2,6 +2,23 @@
 
 ## Current baseline
 
+## Chat bug reproduction and root causes (2026-11-30)
+
+- **New chat latency:** `ChatPage` selected a new ID from the URL/session storage but `useChatMessages` was always enabled, so the client issued a message-history request for that ID. The sidebar recent list also aggregated every message row, transferring message bodies just to render titles/previews. New chat was therefore coupled to the database and had a loading state.
+- **Changing titles:** the session list derived its label from the latest message (`lastMessage`), so each reply appeared to rename the chat. There was no session title field or lock in persistence.
+- **Incomplete App Context:** graph mergers indexed only the merged markdown/context summary, and `appContext.service.ts` stored a single unversioned LangCache entry. Individual structured agent outputs, transcript, live task/list state, and source/flag details were not part of a durable complete document.
+- **Forced RAG answers:** `/api/chatAgent` called `searchAppContext` before every response and `conversationAgent.prompt.ts` directed the model to answer only from those results and to report no context when empty. This blocked general conversation by design.
+- **Amendment gap:** the old “save note” path wrote to shared App Context, with no chat-only scope or undo; this could affect future chats and alter the shared retrieval corpus.
+- **Rendering gap:** assistant bubbles used a border and “Manan” label, citations were below the answer and expanded, and their schema lacked section/external-source detail. Assistant content did use the existing safe Markdown renderer.
+
+## Chat improvements
+
+- New sessions now receive a client UUID and optimistic “New chat” cache entry. The history and amendment queries are disabled for that client-new session; sending the first message lazily creates the session and saves the exchange. Existing-session messages are cached and prefetched from the sidebar.
+- Replaced message-derived sidebar names with persisted `title` / `titleLocked` session fields and a 50-row lightweight list. The first assistant reply generates a title with Gemini fast under a 3 second timeout, falls back to the first six user words, and uses an atomic lock. Added `npm run migrate:chat-titles` for legacy sessions.
+- Added `buildRagDocument` and `reindexConversation`: every agent output's markdown, structured payload, flags and sources is assembled alongside live task/list state, dates/reminders and summary metadata; verbatim transcript is its own document. Versioned full documents are retained in MongoDB and heading chunks are replaced in MongoDB/LangCache on reindex. Added `npm run backfill:rag-documents`.
+- The conversation agent now chooses when to retrieve, read current task/list state, add a chat-scoped instruction, or revoke one. Instructions are stored separately, loaded every turn, have an atomic 30-active cap, and show an Undo chip. They do not alter original outputs or shared Mongo App Context.
+- Assistant answers now render as borderless safe Markdown. Retrieval citations appear collapsed above the answer, and the UI exposes chat notes in the header. Added title/amendment/done/source SSE contracts and updated chat API/event/architecture/codebase docs.
+
 - Added the root App Router client route groups for marketing, Clerk sign-in/sign-up, dashboard, recording, conversation workspace, chat, reminders, and settings.
 - Added the `src/` client structure, global Tailwind tokens, local shadcn-style button/card primitives, Clerk/React Query/theme/toast providers, and same-origin typed API client.
 - Added basic conversation and transcription-capability queries, dashboard/workspace surfaces, safe Markdown rendering, and initial recording/chat/reminder/settings pages.

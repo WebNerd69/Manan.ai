@@ -63,12 +63,21 @@ async function ensureMongoIndexes(db: Db): Promise<void> {
         "listItems",
         "reminders",
         "chats",
+        "chatAmendments",
+        "ragDocuments",
         "calendarCredentials",
     ];
     for (const collection of userCollections) {
         await db.collection(collection).createIndex({ userId: 1, createdAt: -1 });
         await db.collection(collection).createIndex({ userId: 1, conversationId: 1 });
     }
+    await db.collection("chats").createIndex({ userId: 1, sessionId: 1 });
+    await db.collection("chats").createIndex({ userId: 1, updatedAt: -1 });
+    await db.collection("chatAmendments").createIndex({ userId: 1, chatSessionId: 1, status: 1, createdAt: 1 });
+    await db.collection("chatAmendments").createIndex({ userId: 1, chatSessionId: 1, normalized: 1 }, { unique: true, partialFilterExpression: { status: "active" } });
+    await db.collection("ragDocuments").createIndex({ userId: 1, conversationId: 1, kind: 1, version: -1 });
+    await db.collection("ragDocuments").createIndex({ userId: 1, conversationId: 1, kind: 1, version: 1 }, { unique: true });
+    await db.collection("appContext").createIndex({ userId: 1, conversationId: 1, docId: 1, chunkIndex: 1 }, { unique: true, partialFilterExpression: { docId: { $exists: true } } });
     await db
         .collection("reminders")
         .createIndex({ userId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });

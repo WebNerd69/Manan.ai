@@ -24,7 +24,7 @@ describe("useChatStream", () => {
     await act(async () => { await result.current.send({ message: "What did we cover?", sessionId: "session-1", conversationId: "conversation-1" }); });
 
     expect(result.current.streamText).toBe("A useful answer");
-    expect(result.current.sources).toEqual([{ conversationId: "conversation-1", outputId: "output-1", sourceNode: "summarySynthesizerAgent", title: "Lecture notes" }]);
+    expect(result.current.sources).toEqual([{ conversationId: "conversation-1", outputId: "output-1", sourceNode: "summarySynthesizerAgent", title: "Lecture notes", externalUrls: [] }]);
     expect(result.current.streaming).toBe(false);
     queryClient.clear();
   });

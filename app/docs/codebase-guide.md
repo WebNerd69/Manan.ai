@@ -232,8 +232,9 @@ The graph currently registers 47 nodes. The only authorized topology extension a
 
 ### Chat, App Context, reminders
 
-- `app/api/chatAgent/route.ts` loads user-scoped App Context results and Mongo chat history, reads Redis memory, streams tokens from `conversationAgent`, emits sources, then stores the exchange and memory. It may save a note to App Context when requested. The separate `/api/chat/sessions` routes list sessions and read messages.
-- `app/services/appContext/appContext.service.ts` mediates indexing/search in Redis Iris LangCache.
+- `app/api/chatAgent/route.ts` accepts a client UUID v4, lazily creates a user-owned chat session on first send, loads Mongo history and Redis Agent Memory, and streams `chat:*` events. `conversationAgent` decides whether to call retrieval, live task/list, or amendment tools. First-reply titles are atomically locked.
+- `app/api/chat/sessions` returns paginated lightweight session metadata; message reads and chat-amendment reads/revokes are separate user-scoped endpoints. New client sessions skip message reads.
+- `app/services/appContext/appContext.service.ts` builds versioned full conversation and transcript markdown documents, stores their source in MongoDB, and chunks them by headings for user-filtered Redis Iris LangCache retrieval. Amendments live separately in `chatAmendments` and do not modify shared App Context.
 - `app/services/reminders/reminders.service.ts` coordinates reminder state and Calendar actions; repositories or Mongo access in that service should remain scoped to the authenticated user.
 - Calendar connection uses `/api/calendar/connect` and `/api/calendar/callback`; credentials and crypto stay in the server layers.
 

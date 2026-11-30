@@ -114,17 +114,22 @@ describe("personal data routes", () => {
 
   it("scopes chat session and message history queries by the authenticated user", async () => {
     const chatHistory = [{ sessionId: "s1", role: "assistant", content: "Hello", createdAt: new Date() }];
-    const pipeline: unknown[] = [];
-    const aggregate = vi.fn((value: unknown[]) => { pipeline.push(...value); return { toArray: vi.fn().mockResolvedValue([{ sessionId: "s1", messageCount: 2 }]) }; });
-    const find = vi.fn(() => ({ sort: () => ({ limit: () => ({ toArray: vi.fn().mockResolvedValue(chatHistory) }) }) }));
-    mocks.getMongoDb.mockResolvedValue({ collection: () => ({ aggregate, find }) });
+    const findOne = vi.fn().mockResolvedValue(null);
+    const find = vi.fn((filter: { type?: unknown }) => {
+      const rows = filter.type === "session" ? [{ sessionId: "s1", title: "A title", updatedAt: new Date(), lastMessagePreview: "Hello" }] : chatHistory;
+      const cursor = { toArray: vi.fn().mockResolvedValue(rows), project: () => ({ toArray: vi.fn().mockResolvedValue(rows) }) };
+      return { sort: () => ({ limit: () => cursor }) };
+    });
+    mocks.getMongoDb.mockResolvedValue({ collection: () => ({ findOne, find }) });
 
-    const sessionsResponse = await getChatSessions();
+    const sessionsResponse = await getChatSessions(new Request("http://localhost/api/chat/sessions"));
     const messagesResponse = await getChatMessages(new Request("http://localhost/api/chat/sessions/s1/messages"), { params: Promise.resolve({ sessionId: "s1" }) });
 
     expect(sessionsResponse.status).toBe(200);
-    expect(pipeline[0]).toEqual({ $match: { userId: "user-42" } });
-    expect(find).toHaveBeenCalledWith({ userId: "user-42", sessionId: "s1" });
+    expect(find).toHaveBeenCalledWith({ userId: "user-42", type: "session" });
+    expect((await sessionsResponse.json()).sessions[0]).not.toHaveProperty("content");
+    expect(findOne).toHaveBeenCalledWith({ sessionId: "s1", userId: { $ne: "user-42" } }, { projection: { _id: 1 } });
+    expect(find).toHaveBeenCalledWith({ userId: "user-42", sessionId: "s1", type: { $ne: "session" } });
     expect((await messagesResponse.json()).messages).toHaveLength(1);
   });
 });

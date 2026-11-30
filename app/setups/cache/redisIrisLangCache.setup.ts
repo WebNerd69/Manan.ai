@@ -14,6 +14,14 @@ export const LangCacheEntrySchema = z.object({
     contextSummary: z.string(),
     language: z.string(),
     createdAt: z.string(),
+    docId: z.string().optional(),
+    version: z.number().int().positive().optional(),
+    section: z.string().optional(),
+    chunkIndex: z.number().int().nonnegative().optional(),
+    totalChunks: z.number().int().positive().optional(),
+    chatSessionId: z.string().uuid().optional(),
+    outputId: z.string().optional(),
+    externalUrls: z.array(z.string().url().refine((url) => /^https?:\/\//iu.test(url))).optional(),
 });
 export type LangCacheEntry = z.infer<typeof LangCacheEntrySchema>;
 export type LangCacheHit = { id: string; score: number };
@@ -44,6 +52,14 @@ export async function addLangCacheEntry(entry: LangCacheEntry): Promise<void> {
                 contextId: entry.id,
                 conversationId: entry.conversationId,
                 sourceNode: entry.sourceNode,
+                ...(entry.docId ? { docId: entry.docId } : {}),
+                ...(entry.version ? { version: entry.version } : {}),
+                ...(entry.kind ? { kind: entry.kind } : {}),
+                ...(entry.section ? { section: entry.section } : {}),
+                ...(entry.chunkIndex !== undefined ? { chunkIndex: entry.chunkIndex } : {}),
+                ...(entry.totalChunks ? { totalChunks: entry.totalChunks } : {}),
+                ...(entry.chatSessionId ? { chatSessionId: entry.chatSessionId } : {}),
+                ...(entry.outputId ? { outputId: entry.outputId } : {}),
             },
         }),
     });
@@ -51,6 +67,16 @@ export async function addLangCacheEntry(entry: LangCacheEntry): Promise<void> {
         throw new Error(
             `Redis Iris LangCache add failed (${response.status}); verify vendor API contract`,
         );
+}
+
+export async function deleteLangCacheConversation(userId: string, conversationId: string): Promise<void> {
+    const config = endpoint();
+    const response = await fetch(`${config.url}/entries`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ attributes: { userId, conversationId } }),
+    });
+    if (!response.ok) throw new Error(`Redis Iris LangCache delete failed (${response.status})`);
 }
 
 export async function searchLangCache(
