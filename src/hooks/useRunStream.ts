@@ -7,6 +7,7 @@ import {
   ClassificationNeedsCategorySchema,
   ClassificationResultSchema,
   GraphNodeStatusSchema,
+  ResearchProgressSchema,
   RunCompletedSchema,
 } from "@/app/types/events";
 import { queryKeys } from "@src/hooks/useConversations";
@@ -15,6 +16,7 @@ import { readSseStream } from "@src/lib/sse";
 const RunErrorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 const RunEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("graph:node-status"), payload: GraphNodeStatusSchema }),
+  z.object({ type: z.literal("research:progress"), payload: ResearchProgressSchema }),
   z.object({ type: z.literal("classification:result"), payload: ClassificationResultSchema }),
   z.object({ type: z.literal("classification:needs_category"), payload: ClassificationNeedsCategorySchema }),
   z.object({ type: z.literal("run:completed"), payload: RunCompletedSchema }),

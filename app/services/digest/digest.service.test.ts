@@ -28,6 +28,6 @@ describe("getTodayDigest", () => {
   it("returns the validated empty response when no records exist", async () => {
     mocks.getDigestRecords.mockResolvedValue({conversations:[],outputs:[],tasks:[]});
     const result=await getTodayDigest("u1",{range:"today",timezone:"invalid/time"},now);
-    expect(result.timezone).toBe("UTC"); expect(result.counts).toEqual({cards:0,todoLists:0,lists:0,openTasks:0,total:0});
+    expect(result.timezone).toBe("UTC"); expect(result.counts).toEqual({cards:0,todoLists:0,lists:0,openTasks:0,openListItems:0,total:0});
   });
 });

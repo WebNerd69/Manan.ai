@@ -84,6 +84,13 @@ The stream closes after completion, failure, or `awaiting_category`. After resum
 
 `GET /api/conversations/<id>/outputs` returns a node-keyed collection for the conversation's active run, or its most recently completed run if none is active. It returns only the highest-attempt output for each node, while attempt history remains persisted. Each output includes `nodeId`, `title`, `markdown`, `structured?`, `flags`, `sources`, and `category?`. The structured contracts for classroom `flashcardGenAgent`, `mindmapGenAgent`, `flowchartGenAgent`, and `graphGenAgent` are validated by their agent schemas; the client validates these payloads again and falls back to `markdown` when a legacy or invalid structure is encountered. Flowchart and graph structures can carry `status: "skipped"` plus a reason when that output is not relevant.
 
+Day-to-Day output schemas:
+
+- `dayToDaySummaryGenAgent.structured`: `{ whatHappened, whatWasDecidedOrAdvised, whatHappensNext }`. Its markdown uses those three headings and is generated for doctorsAppointment, medicalShop, and economic conversations.
+- `thingsToRememberAgent.structured`: `{ variant: "medical" | "general", highlighted, fromConversation, medicines, notResearched, generalNotes, disclaimer, flags }`. A medicine entry contains `nameAsHeard`, optional `resolvedName` and transcript-grounded `timingFromConversation`, `verified`, side-effect/effect/precaution/warning string arrays, `sources: [{ title, url }]`, and `flags`. Medical safety claims are emitted only when attributed to retrieved URLs on `MEDICAL_SOURCE_DOMAINS`; low-confidence or unresolved names have no side-effect claims. Economic notes come from the transcript and do not run research. `disclaimer` is "Confirm with your doctor or pharmacist.".
+
+The Day-to-Day workspace exposes Summary and Things to remember for every subcategory, then the existing subcategory outputs. Highlighted medical Things to remember appears both at the top of Summary and in its own tab.
+
 ## App Context
 
 ```sh
@@ -120,21 +127,42 @@ curl 'http://localhost:3000/api/digest?range=today&tz=Asia%2FKolkata' \
   -H 'Authorization: Bearer <clerk-session-token>'
 ```
 
-## Tasks and settings
+## Tasks, lists, and settings
 
-Work Meeting tasks are scoped to the authenticated user. Filter by conversation with `GET /api/tasks?conversationId=...`; update task completion or details with `PATCH /api/tasks` and a `taskId` plus fields to change. User preferences are read/updated at `GET/PATCH /api/settings`; fields are `outputLanguage`, `timezone`, `spokenLanguages`, and `keyterms`.
+Tasks and buy/sell list items are stored in user-scoped `tasks` and `listItems` collections. Reads include live completion state. Updates use explicit desired state, so retrying the same request is safe. Each update returns the full live item and its aggregate. Supply `version` in the body or `If-Match: "<version>"` to reject stale writes with `409 VERSION_CONFLICT`; an item owned by another user returns the same neutral `404` as a missing item.
 
 ```sh
 curl 'http://localhost:3000/api/tasks?conversationId=<conversation-id>' \
   -H 'Authorization: Bearer <clerk-session-token>'
-curl -X PATCH http://localhost:3000/api/tasks \
+curl -X PATCH http://localhost:3000/api/tasks/<task-id> \
   -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
-  -d '{"taskId":"<task-id>","completed":true}'
+  -d '{"done":true,"version":2}'
+curl 'http://localhost:3000/api/lists?conversationId=<conversation-id>&from=2026-11-01T00:00:00.000Z&to=2026-12-01T00:00:00.000Z' \
+  -H 'Authorization: Bearer <clerk-session-token>'
+curl -X PATCH http://localhost:3000/api/list-items/<item-id> \
+  -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
+  -d '{"checked":true,"version":2}'
 curl http://localhost:3000/api/settings -H 'Authorization: Bearer <clerk-session-token>'
 curl -X PATCH http://localhost:3000/api/settings \
   -H 'Authorization: Bearer <clerk-session-token>' -H 'Content-Type: application/json' \
   -d '{"outputLanguage":"Hindi","timezone":"Asia/Kolkata","spokenLanguages":["hi","en"],"keyterms":["Manan AI"]}'
 ```
+
+`GET /api/lists` accepts optional `conversationId`, `from`, and `to` ISO date-time filters and returns live items plus list aggregates (overall and per buy/sell type). Legacy list-maker outputs are lazily inserted into `listItems` when read. Run `npm run backfill:list-items` to perform an idempotent backfill across stored outputs before serving traffic. Generated list upserts preserve checked state and item identity across reruns.
+
+`GET /api/digest` includes `counts.openListItems` alongside `counts.openTasks`. Conversation output reads hydrate task/list JSON and markdown from live collections, so Copy and Download views include the current `- [x]` and `- [ ]` markers.
+
+## Brainstorming research output schemas
+
+The existing Brainstorming node IDs and edges are unchanged. The workspace output endpoint returns each branch output's markdown and `structured` payload:
+
+- `similarProductsResearcherAgent`: `{ ideaProfile, products[], comparison, marketGaps[], researchTrace, flags }`. Products include sourced overview, target users, features, pricing (with source/date when stated), evidence-linked pros and cons, confidence, and vendor/independent source metadata. Comparison values and market gaps retain their source URLs.
+- `brainstormingTechResearcherAgent`: `{ ideaProfile, areas[{ name, options[] }], mentionedAssessment[], starterStack[], researchTrace, flags }`. Each option includes its type, evidence-linked fit/pros/cons, maturity and license/pricing when available, a verified documentation URL, and `mentionedInConversation`.
+- `summaryGenAgent`: transcript-grounded sections carry exact `sourceQuote` values. `alternateApproachesDiscussed` remains transcript-only; `alternateApproachesSuggested[]` contains 3–5 proposals with `origin: "suggested"`, an `ungrounded` marker, and verified `sourceUrls` when grounded.
+- `suggestionAgent`: positioning ideas name the researched product gap they address and include source URLs tied to product weaknesses or the market-gap evidence.
+- Research output traces have `{ queries: [{ q, resultCount, ms }], urlsExtracted, urlsVerified, droppedClaims }`. Flags identify limited results, unavailable research, older sources, or no direct competitors where applicable.
+
+Brainstorming research uses the `RESEARCH_*` environment settings documented in `architecture.md`. Live per-node search activity is sent as `research:progress` run-stream events; the graph topology is unchanged.
 
 ## Reminders and Calendar
 

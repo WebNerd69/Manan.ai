@@ -1,0 +1,1 @@
+I want to make an AI-powered voice transcriber for students. It should work live in class and make summaries. Maybe we use Whisper and a React Native app. The app should store transcripts privately and let each student review key points after class. We are exploring options and have not picked pricing or hosting yet.

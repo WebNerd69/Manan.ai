@@ -1,0 +1,1 @@
+For the student lecture transcriber, we discussed Whisper, React Native, WebRTC, PostgreSQL, and AWS. We want live captions and summaries, speaker labels, and the option to upload a recording after class.

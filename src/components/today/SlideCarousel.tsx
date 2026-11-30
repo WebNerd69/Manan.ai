@@ -7,7 +7,7 @@ import { TodoSlide } from "./slides/TodoSlide";
 import { ListSlide } from "./slides/ListSlide";
 import { FlashcardSlide } from "./slides/FlashcardSlide";
 
-export function SlideCarousel({ slides, allItemIds }: { slides: TodaySlide[]; allItemIds: string[] }) {
+export function SlideCarousel({ slides }: { slides: TodaySlide[] }) {
   const ids = useMemo(() => slides.map((slide) => slide.id), [slides]), { trackRef, slideRefs, activeIndex, goTo } = useSnapCarousel(ids);
   const [ratings, setRatings] = useState({ known: 0, review: 0 });
   const drag = useRef<{x:number;left:number;time:number;lastX:number}|null>(null);
@@ -39,7 +39,7 @@ export function SlideCarousel({ slides, allItemIds }: { slides: TodaySlide[]; al
       <div className="today-track-spacer" aria-hidden="true"/>
       {slides.map((slide,index) => <article key={slide.id} ref={(node) => { slideRefs.current[index] = node; }} role="group" aria-roledescription="slide" aria-label={`${index+1} of ${slides.length}`} aria-current={index===activeIndex ? "true" : undefined} className={`today-slide ${index===activeIndex ? "is-active" : ""}`}>
         {Math.abs(index-activeIndex) > 2 ? <div className="h-full" aria-hidden="true"/> : <div className="today-card-content">
-          {slide.kind === "todo" ? <TodoSlide slide={slide}/> : slide.kind === "list" ? <ListSlide slide={slide} allItemIds={allItemIds}/> : <FlashcardSlide slide={slide} onRate={(known) => { setRatings((value) => ({ ...value, [known ? "known" : "review"]: value[known ? "known" : "review"] + 1 })); goTo(Math.min(index+1,slides.length-1)); }}/ >}
+          {slide.kind === "todo" ? <TodoSlide slide={slide}/> : slide.kind === "list" ? <ListSlide slide={slide}/> : <FlashcardSlide slide={slide} onRate={(known) => { setRatings((value) => ({ ...value, [known ? "known" : "review"]: value[known ? "known" : "review"] + 1 })); goTo(Math.min(index+1,slides.length-1)); }}/ >}
         </div>}
       </article>)}
       <div className="today-track-spacer" aria-hidden="true"/>

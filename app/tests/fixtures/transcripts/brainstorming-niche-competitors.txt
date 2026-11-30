@@ -1,0 +1,1 @@
+I want to build a voice-note translator for volunteer groups that work in endangered languages. It should run offline on low-cost Android phones and let community members correct the transcript. We have found very few tools for these languages.

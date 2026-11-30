@@ -31,6 +31,8 @@ export async function invokeAgent(nodeId: NodeName, specialty: string, state: Ma
   const responseSchema = structuredSchema ? AgentResponseSchema.extend({ structured: structuredSchema }) : AgentResponseSchema;
   const promptData = {
     transcript: state.transcript.text,
+    transcriptQuality: state.transcript.quality ?? null,
+    transcriptFlags: state.flags,
     transcriptLanguage: state.transcript.language ?? "unknown",
     outputLanguage: state.outputLanguage,
     retrievedContext: state.retrievedContext.map((entry) => ({ title: entry.title, markdown: entry.markdown })),

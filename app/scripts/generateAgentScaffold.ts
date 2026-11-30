@@ -46,6 +46,7 @@ function categoryFor(name: string): string {
             "summarizerAgent",
             "noteTakerAgent",
             "medicineResearchAgent",
+            "thingsToRememberAgent",
             "listMakerAgent",
         ].includes(name)
     )
@@ -93,13 +94,13 @@ async function writeComponent(
         ],
     ]);
     await mkdir(folder, { recursive: true });
-    await Promise.all(
-        [...content].map(([file, text]) =>
-            writeFile(resolve(folder, file), text, "utf8"),
-        ),
-    );
+    await Promise.all([...content].map(async ([file, text]) => {
+        try { await writeFile(resolve(folder, file), text, { encoding: "utf8", flag: "wx" }); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    }));
 }
 
+async function main() {
 for (const node of nodeNames) {
     const base = componentBase(node);
     const group =
@@ -138,3 +139,5 @@ await writeFile(registryPath, registry, "utf8");
 process.stdout.write(
     `Generated ${nodeNames.length} graph registry entries; listener capture remains a non-LLM component.\n`,
 );
+}
+void main();

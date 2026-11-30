@@ -7,7 +7,7 @@ export const frontendNodeIds = [
   "toDoListGenAgent", "workMeetingTechResearcherAgent", "workMeetingImportantDatesCollectorAgent", "workMeetingReminderSetterAgent",
   "workMeetingManagerAgent", "workMeetingMdMergerContextGenAgent", "brainstormingAgent", "summaryGenAgent", "brainstormingTechResearcherAgent",
   "similarProductsResearcherAgent", "suggestionAgent", "brainstormingManagerAgent", "brainstormingMdMergerContextGenAgent",
-  "dayToDayClassifierAgent", "summarizerAgent", "noteTakerAgent", "medicineResearchAgent", "listMakerAgent", "dayToDayManagerAgent",
+  "dayToDayClassifierAgent", "summarizerAgent", "noteTakerAgent", "medicineResearchAgent", "dayToDaySummaryGenAgent", "thingsToRememberAgent", "listMakerAgent", "dayToDayManagerAgent",
   "dayToDayMdMergerContextGenAgent",
 ] as const;
 
@@ -23,11 +23,12 @@ function groupFromId(nodeId: string): NodeLabel["group"] {
   if (nodeId === "classifierNode") return "classification";
   if (nodeId.startsWith("workMeeting") || nodeId === "meetingSummarizerAgent" || nodeId === "toDoListGenAgent") return "work meeting";
   if (nodeId.startsWith("brainstorming") || nodeId === "summaryGenAgent" || nodeId === "similarProductsResearcherAgent" || nodeId === "suggestionAgent") return "brainstorming";
-  if (nodeId.startsWith("dayToDay") || ["summarizerAgent", "noteTakerAgent", "medicineResearchAgent", "listMakerAgent"].includes(nodeId)) return "day to day";
+  if (nodeId.startsWith("dayToDay") || ["summarizerAgent", "noteTakerAgent", "medicineResearchAgent", "thingsToRememberAgent", "listMakerAgent"].includes(nodeId)) return "day to day";
   return "classroom";
 }
 
 export const nodeLabels: Record<FrontendNodeId, NodeLabel> = Object.fromEntries(frontendNodeIds.map((nodeId) => {
   const label = labelFromId(nodeId);
-  return [nodeId, { label, group: groupFromId(nodeId), description: `Runs the ${label.toLowerCase()} stage of the conversation workflow.` }];
+  const friendlyLabel = nodeId === "dayToDaySummaryGenAgent" ? "Day summary" : nodeId === "thingsToRememberAgent" ? "Things to remember" : label;
+  return [nodeId, { label: friendlyLabel, group: groupFromId(nodeId), description: `Runs the ${friendlyLabel.toLowerCase()} stage of the conversation workflow.` }];
 })) as Record<FrontendNodeId, NodeLabel>;

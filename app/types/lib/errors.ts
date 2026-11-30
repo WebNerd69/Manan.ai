@@ -13,6 +13,10 @@ export class NotFoundError extends AppError {
   constructor(message = "Resource not found") { super("NOT_FOUND", message, 404); this.name = "NotFoundError"; }
 }
 
+export class ConflictError extends AppError {
+  constructor(message = "The item changed. Refresh and try again.") { super("VERSION_CONFLICT", message, 409); this.name = "ConflictError"; }
+}
+
 export class UnauthorizedError extends AppError {
   constructor(message = "Authentication required") { super("UNAUTHORIZED", message, 401); this.name = "UnauthorizedError"; }
 }

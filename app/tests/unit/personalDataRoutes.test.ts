@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GET as getTasks, PATCH as patchTask } from "../../api/tasks/route";
+import { GET as getTasks } from "../../api/tasks/route";
+import { PATCH as patchTask } from "../../api/tasks/[id]/route";
 import { GET as getSettings, PATCH as patchSettings } from "../../api/settings/route";
 import { GET as getChatSessions } from "../../api/chat/sessions/route";
 import { GET as getChatMessages } from "../../api/chat/sessions/[sessionId]/messages/route";
@@ -10,22 +11,24 @@ import { GET as getConversationOutputs } from "../../api/conversations/[id]/outp
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   listTasks: vi.fn(),
-  patchTask: vi.fn(),
+  setTaskDone: vi.fn(),
   listReminders: vi.fn(),
   getUserSettings: vi.fn(),
   updateUserSettings: vi.fn(),
   getMongoDb: vi.fn(),
   getConversation: vi.fn(),
   getOutputsForConversation: vi.fn(),
+  getConversationOutputs: vi.fn(),
 }));
 
 vi.mock("@/setups/auth/clerk.setup", () => ({ requireUser: mocks.requireUser }));
-vi.mock("@/repositories/tasks.repository", () => ({ listTasks: mocks.listTasks, patchTask: mocks.patchTask }));
+vi.mock("@/services/tasks/tasks.service", () => ({ tasksService: { list: mocks.listTasks, setDone: mocks.setTaskDone } }));
 vi.mock("@/app/services/reminders/reminders.service", () => ({ listReminders: mocks.listReminders }));
 vi.mock("@/repositories/settings.repository", () => ({ getUserSettings: mocks.getUserSettings, updateUserSettings: mocks.updateUserSettings }));
 vi.mock("@/setups/db/mongodb.setup", () => ({ getMongoDb: mocks.getMongoDb }));
 vi.mock("@/repositories/conversations.repository", () => ({ getConversation: mocks.getConversation }));
 vi.mock("@/repositories/outputs.repository", () => ({ getOutputsForConversation: mocks.getOutputsForConversation }));
+vi.mock("@/services/conversations/outputs.service", () => ({ getConversationOutputs: mocks.getConversationOutputs }));
 
 describe("personal data routes", () => {
   beforeEach(() => {
@@ -43,11 +46,11 @@ describe("personal data routes", () => {
   });
 
   it("scopes task patches to the authenticated user", async () => {
-    mocks.patchTask.mockResolvedValue({ taskId: "t1", completed: true });
-    const response = await patchTask(new Request("http://localhost/api/tasks", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ taskId: "t1", completed: true }) }));
+    mocks.setTaskDone.mockResolvedValue({ task: { id: "t1", done: true, version: 1 }, aggregate: { doneCount: 1, openCount: 0 } });
+    const response = await patchTask(new Request("http://localhost/api/tasks/t1", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ done: true }) }), { params: Promise.resolve({ id: "t1" }) });
 
     expect(response.status).toBe(200);
-    expect(mocks.patchTask).toHaveBeenCalledWith("user-42", { taskId: "t1", completed: true });
+    expect(mocks.setTaskDone).toHaveBeenCalledWith("user-42", "t1", true, undefined);
   });
 
   it("loads and saves preferences for the authenticated user", async () => {
@@ -94,11 +97,7 @@ describe("personal data routes", () => {
   it("returns outputs only for the active run, falling back to the latest run", async () => {
     const conversationId = "0123456789abcdef01234567";
     mocks.getConversation.mockResolvedValue({ activeRunId: "run-active", latestRunId: "run-old" });
-    mocks.getOutputsForConversation.mockResolvedValue([
-      { nodeId: "summaryGenAgent", title: "Summary", markdown: "First attempt", attempt: 1 },
-      { nodeId: "summaryGenAgent", title: "Summary", markdown: "Current", attempt: 2 },
-      { nodeId: "suggestionAgent", title: "Suggestions", markdown: "Current suggestions", attempt: 1 },
-    ]);
+    mocks.getConversationOutputs.mockResolvedValue({ summaryGenAgent: [{ nodeId: "summaryGenAgent", title: "Summary", markdown: "Current", attempt: 2 }] });
 
     const response = await getConversationOutputs(new Request(`http://localhost/api/conversations/${conversationId}/outputs`), { params: Promise.resolve({ id: conversationId }) });
     const body = await response.json();
@@ -106,11 +105,11 @@ describe("personal data routes", () => {
     expect(body).toMatchObject({ summaryGenAgent: [{ markdown: "Current", attempt: 2 }] });
     expect(body.summaryGenAgent).toHaveLength(1);
     expect(response.status).toBe(200);
-    expect(mocks.getOutputsForConversation).toHaveBeenCalledWith("user-42", conversationId, "run-active");
+    expect(mocks.getConversationOutputs).toHaveBeenCalledWith("user-42", conversationId);
 
     mocks.getConversation.mockResolvedValue({ latestRunId: "run-finished" });
     await getConversationOutputs(new Request(`http://localhost/api/conversations/${conversationId}/outputs`), { params: Promise.resolve({ id: conversationId }) });
-    expect(mocks.getOutputsForConversation).toHaveBeenLastCalledWith("user-42", conversationId, "run-finished");
+    expect(mocks.getConversationOutputs).toHaveBeenLastCalledWith("user-42", conversationId);
   });
 
   it("scopes chat session and message history queries by the authenticated user", async () => {

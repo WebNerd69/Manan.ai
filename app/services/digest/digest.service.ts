@@ -1,8 +1,9 @@
 import { ObjectId } from "mongodb";
 import { FlashcardDeckSchema } from "@/agents/classroom/flashcardGen/flashcardGen.schema";
-import { ListMakerStructuredSchema } from "@/agents/dayToDay/listMaker/listMaker.schema";
 import { DigestResponseSchema } from "@/app/types/digest";
 import { getDigestRecords } from "@/repositories/digest.repository";
+import { listItemsForOutput, upsertGeneratedListItems, type ListItemDocument } from "@/repositories/listItems.repository";
+import { normalizeLegacyList } from "@/services/lists/lists.service";
 import { getUserSettings } from "@/repositories/settings.repository";
 import { getDigestWindow, isValidTimeZone, zonedDateTimeToUtc } from "./digest.time";
 
@@ -25,7 +26,7 @@ export async function getTodayDigest(userId: string, input: { range: "today" | "
   const timezone = isValidTimeZone(input.timezone) ? input.timezone : isValidTimeZone(settings.timezone) ? settings.timezone : "UTC";
   const { start, end } = getDigestWindow(input.range, timezone, now);
   const todayStart = getDigestWindow("today", timezone, now).start;
-  const { conversations, outputs, tasks } = await getDigestRecords(userId, start, end);
+  const { conversations, outputs, tasks, listItems = [] } = await getDigestRecords(userId, start, end);
   const convById = new Map<string, Raw>(conversations.map((conversation: Raw) => [id(conversation._id), conversation]));
   const outputGroups = new Map<string, Raw[]>();
   for (const output of outputs as Raw[]) {
@@ -64,17 +65,11 @@ export async function getTodayDigest(userId: string, input: { range: "today" | "
     }
     if (output.nodeId === "listMakerAgent") {
       if (skipped(output.structured)) continue;
-      const listData = ListMakerStructuredSchema.safeParse(output.structured);
-      const rawItems: unknown[] = listData.success ? listData.data.items : [];
-      const items = rawItems.flatMap((rawItem, index: number) => {
-        const item = asRecord(rawItem);
-        const text = item.text ?? item.item ?? item.name;
-        const rawType = String(item.type ?? item.action ?? "").toLowerCase();
-        const type = rawType.includes("sell") ? "sell" : rawType.includes("buy") ? "buy" : rawType;
-        if (typeof text !== "string" || !["buy", "sell"].includes(type)) return [];
-        return [{ id: String(item.id ?? `${id(output._id)}:${index}`), text, ...(typeof item.quantity === "string" || typeof item.quantity === "number" ? { quantity: item.quantity } : {}), type }];
-      });
-      if (items.length) lists.push({ conversationId, outputId: id(output._id), title, createdAt, items });
+      const outputId=id(output._id), generated=normalizeLegacyList(output.structured);
+      const relevantRows=(listItems as Raw[]).filter((item)=>item.outputId===outputId) as unknown as ListItemDocument[];
+      const persisted=relevantRows.length?relevantRows.map((item)=>({...item,checked:Boolean(item.checked),checkedAt:item.checkedAt instanceof Date?item.checkedAt.toISOString():item.checkedAt??null,updatedAt:iso(item.updatedAt)})):await upsertGeneratedListItems({userId,conversationId,outputId,items:generated,refreshExisting:false});
+      const items=persisted.map((item)=>({id:item.id,text:item.text,...(item.quantity!==undefined?{quantity:item.quantity}:{}),type:item.type,checked:item.checked,checkedAt:item.checkedAt??null,version:item.version}));
+      if (items.length) lists.push({ conversationId, outputId, title, createdAt, items });
     }
   }
   const taskGroups = new Map<string, { tasks: DigestTask[]; createdAt: Date }>();
@@ -82,7 +77,7 @@ export async function getTodayDigest(userId: string, input: { range: "today" | "
     const conversationId = String(task.conversationId ?? ""), conversation = convById.get(conversationId);
     if (!conversation) continue;
     const due = task.due ? (typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(task.due) ? zonedDateTimeToUtc(Number(task.due.slice(0, 4)), Number(task.due.slice(5, 7)), Number(task.due.slice(8, 10)), timezone) : date(task.due, new Date(NaN))) : undefined;
-    const completed = Boolean(task.completed);
+    const completed = Boolean(task.done ?? task.completed);
     const taskCreatedAt = date(task.createdAt);
     const included = taskCreatedAt >= start && taskCreatedAt < end || Boolean(due && due >= start && due < end) || Boolean(!completed && due && due < start);
     if (!included) continue;
@@ -96,6 +91,6 @@ export async function getTodayDigest(userId: string, input: { range: "today" | "
     return { conversationId, title: conversationTitle(conversation), category: String(conversation.category ?? "workMeeting"), createdAt: iso(group.createdAt), tasks: group.tasks };
   });
   decks.sort((a, b) => b.createdAt.localeCompare(a.createdAt)); lists.sort((a, b) => b.createdAt.localeCompare(a.createdAt)); todoLists.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const cards = decks.reduce((sum, deck) => sum + deck.cards.length, 0), openTasks = todoLists.reduce((sum, list) => sum + list.tasks.filter((task: DigestTask) => !task.done).length, 0);
-  return DigestResponseSchema.parse({ range: input.range, timezone, generatedAt: now.toISOString(), decks, todoLists, lists, counts: { cards, todoLists: todoLists.length, lists: lists.length, openTasks, total: cards + todoLists.length + lists.length } });
+  const cards = decks.reduce((sum, deck) => sum + deck.cards.length, 0), openTasks = todoLists.reduce((sum, list) => sum + list.tasks.filter((task: DigestTask) => !task.done).length, 0),openListItems=lists.reduce((sum,list)=>sum+list.items.filter((item:{checked:boolean})=>!item.checked).length,0);
+  return DigestResponseSchema.parse({ range: input.range, timezone, generatedAt: now.toISOString(), decks, todoLists, lists, counts: { cards, todoLists: todoLists.length, lists: lists.length, openTasks, openListItems, total: cards + todoLists.length + lists.length } });
 }

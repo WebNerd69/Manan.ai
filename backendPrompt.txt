@@ -7,7 +7,7 @@ Study the attached workflow PDF first. Read the architecture diagram, every stic
 1. Non-negotiables
 Backend only for now. Build no UI. Frontend work happens later, so design clean API and event contracts it can plug into (§11, §7.3).
 Component-based architecture. Every endpoint, service, setup, agent, graph and repository is a small, self-contained component in its own folder or file (§4).
-Every agent in the diagram is its own LangGraph node. Never merge agents, never replace the graph with a sequential pipeline, and never skip a node. The registry in §8.2 lists all 45 nodes.
+Every agent in the diagram is its own LangGraph node. Never merge agents, never replace the graph with a sequential pipeline, and never skip a node. The original diagram listed 45 nodes; the authorized Day-to-Day extension in `app/docs/assumptions.md` brings the current registry to 47.
 Models: only Google Gemini, through LangChain and LangGraph (§3.2). No other LLM provider anywhere.
 All setup and bootstrap code lives in a dedicated setups/ folder with named sub-folders (§5). Nothing outside setups/ may instantiate an SDK client.
 Real integrations and real model calls. No hardcoded or mocked AI responses. Sample transcripts are test inputs, not fake outputs.
@@ -212,7 +212,7 @@ status: running | awaiting_category | needs_review | completed | failed | insuff
 
 AgentOutput = { nodeId, title, markdown, structured?, language, flags[], sources[], attempt }. A flag has the shape { type: 'verify' | 'research_unavailable' | 'low_confidence' | 'not_mentioned', text, reason }.
 
-8.2 Node registry (graphs/nodeNames.ts, 45 nodes, all distinct)
+8.2 Node registry (graphs/nodeNames.ts, 47 nodes, all distinct; includes the two authorized Day-to-Day additions)
 Entry (2): listenerNode, classifierNode
 Context (2): classroomContextNode, workMeetingContextNode
 Classroom (19):
@@ -224,7 +224,7 @@ classroomImportantDatesCollectorAgent, classroomReminderSetterAgent
 classroomManagerAgent, classroomMdMergerContextGenAgent, summarySynthesizerAgent
 Work Meeting (8): workMeetingAgent, meetingSummarizerAgent, toDoListGenAgent, workMeetingTechResearcherAgent, workMeetingImportantDatesCollectorAgent, workMeetingReminderSetterAgent, workMeetingManagerAgent, workMeetingMdMergerContextGenAgent
 Brainstorming (7): brainstormingAgent, summaryGenAgent, brainstormingTechResearcherAgent, similarProductsResearcherAgent, suggestionAgent, brainstormingManagerAgent, brainstormingMdMergerContextGenAgent
-Day-to-Day (7): dayToDayClassifierAgent, summarizerAgent, noteTakerAgent, medicineResearchAgent, listMakerAgent, dayToDayManagerAgent, dayToDayMdMergerContextGenAgent
+Day-to-Day (9): dayToDayClassifierAgent, summarizerAgent, noteTakerAgent, medicineResearchAgent, listMakerAgent, dayToDaySummaryGenAgent, thingsToRememberAgent, dayToDayManagerAgent, dayToDayMdMergerContextGenAgent
 8.3 Edges
 START → listenerNode → classifierNode. A conditional edge then routes to the category's context node (Classroom or Work Meeting) or directly to the head agent (Brainstorming and Day-to-Day).
 Context nodes query App context for this user and category (for example earlier lectures of the same subject or earlier meetings) and write retrievedContext. The head agent forwards it to its branches.
@@ -333,7 +333,7 @@ Reminders and Google Calendar.
 Conversation agent.
 Failure handling, tests and docs.
 
-Done when: every one of the 45 nodes executes in a real run; the redo loop demonstrably triggers and terminates; every finished md is retrievable from App context for its owner only; reminders are idempotent; only Gemini models are called; and no UI code exists.
+Done when: every one of the 47 nodes executes in a real run; the redo loop demonstrably triggers and terminates; every finished md is retrievable from App context for its owner only; reminders are idempotent; only Gemini models are called; and no UI code exists.
 
 Three choices in there are worth a look:
 

@@ -1,1 +1,1 @@
-export const suggestionPrompt = 'Use similar product research to suggest how the idea can stand out.';
+export const suggestionPrompt = `Use the verified similar-products research to suggest evidence-backed ways the user's idea can stand out. Every suggestion must connect a named competitor to a specific researched con or market gap, then describe a differentiator and first step. Cite the supplied URLs for every gap. Do not invent competitor weaknesses, repeat general implementation alternatives, or assert unsupported market facts. Use the requested output language.`;

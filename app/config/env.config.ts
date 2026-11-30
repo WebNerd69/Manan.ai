@@ -3,7 +3,7 @@ import { z } from "zod";
 const optionalSecret = z.string().trim().optional().default("");
 const envSchema = z.object({
     GEMINI_API_KEY: optionalSecret,
-    GEMINI_MODEL_SMART: z.string().default("gemini-3.5-flash"),
+    GEMINI_MODEL_SMART: z.string().default("gemini-3.5-flash-lite"),
     GEMINI_MODEL_FAST: z.string().default("gemini-3.1-flash-lite"),
     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: optionalSecret,
     CLERK_SECRET_KEY: optionalSecret,
@@ -26,6 +26,14 @@ const envSchema = z.object({
         .default("http://localhost:3000/api/calendar/callback"),
     TOKEN_ENCRYPTION_KEY: optionalSecret,
     TAVILY_API_KEY: optionalSecret,
+    MEDICAL_SOURCE_DOMAINS: z.string().default("nhs.uk,medlineplus.gov,fda.gov,drugs.com,healthdirect.gov.au,bnf.nice.org.uk"),
+    MAX_MEDICINES_RESEARCHED: z.coerce.number().int().min(0).max(20).default(8),
+    RESEARCH_SEARCH_DEPTH: z.enum(["basic", "advanced", "fast", "ultra-fast"]).default("advanced"),
+    RESEARCH_MAX_QUERIES: z.coerce.number().int().min(1).max(20).default(10),
+    RESEARCH_MAX_PRODUCTS: z.coerce.number().int().min(1).max(10).default(6),
+    RESEARCH_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(3),
+    RESEARCH_MAX_SEARCH_CALLS: z.coerce.number().int().min(1).max(100).default(40),
+    RESEARCH_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(25_000),
     MANAGER_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(2),
     CLASSIFIER_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.6),
     MIN_TRANSCRIPT_WORDS: z.coerce.number().int().positive().default(30),

@@ -1,0 +1,1 @@
+I want to make a smart pill box with reminders for older adults and their caregivers. It should notice missed doses, work during Wi-Fi outages, and be easy to refill. I am not sure whether to use a phone app, a cellular connection, or a small screen on the box.

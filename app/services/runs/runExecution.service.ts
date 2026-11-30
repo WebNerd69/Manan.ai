@@ -1,6 +1,6 @@
 import { Command } from "@langchain/langgraph";
 import { ObjectId, type Db } from "mongodb";
-import { ClassificationNeedsCategorySchema, ClassificationResultSchema, GraphNodeStatusSchema, RunCompletedSchema } from "@/types/events";
+import { ClassificationNeedsCategorySchema, ClassificationResultSchema, GraphNodeStatusSchema, ResearchProgressSchema, RunCompletedSchema } from "@/types/events";
 import { createMainGraph } from "@/graphs/main.graph";
 import { nodeNames } from "@/graphs/nodeNames";
 import { getConversation } from "@/repositories/conversations.repository";
@@ -44,19 +44,30 @@ export async function executeRun(input: ExecuteRunInput): Promise<void> {
               };
 
         const nodeAttempts = new Map<string, number>();
-        const graphEvents = graph.streamEvents(graphInput, { ...config, version: "v2" });
-        for await (const rawEvent of graphEvents) {
-            const node = rawEvent.metadata?.langgraph_node;
+        const graphEvents = await graph.stream(graphInput, { ...config, streamMode: ["debug", "custom"] });
+        for await (const [mode, data] of graphEvents) {
+            if (mode === "custom") {
+                const custom = data as { type?: unknown; node?: unknown };
+                if (custom.type === "research:progress") {
+                    const payload = ResearchProgressSchema.parse(custom);
+                    if (nodeNames.includes(payload.node as (typeof nodeNames)[number])) await appendRunEvent({ userId, conversationId, runId, type: "research:progress", payload });
+                }
+                continue;
+            }
+            if (mode !== "debug" || !data || typeof data !== "object") continue;
+            const debug = data as { type?: unknown; payload?: { name?: unknown; error?: unknown } };
+            const node = debug.payload?.name;
             if (typeof node !== "string" || !nodeNames.includes(node as (typeof nodeNames)[number])) continue;
             const priorAttempt = nodeAttempts.get(node) ?? 0;
-            if (rawEvent.event === "on_chain_start") {
+            if (debug.type === "task") {
                 const attempt = priorAttempt + 1;
                 nodeAttempts.set(node, attempt);
                 activeNode = { node, attempt };
                 const payload = GraphNodeStatusSchema.parse({ node, status: attempt > 1 ? "retrying" : "started", attempt });
                 await appendRunEvent({ userId, conversationId, runId, type: "graph:node-status", payload });
-            } else if (rawEvent.event === "on_chain_end") {
-                const payload = GraphNodeStatusSchema.parse({ node, status: "completed", attempt: Math.max(1, priorAttempt) });
+            } else if (debug.type === "task_result") {
+                const failed = Boolean(debug.payload?.error);
+                const payload = GraphNodeStatusSchema.parse({ node, status: failed ? "failed" : "completed", attempt: Math.max(1, priorAttempt) });
                 await appendRunEvent({ userId, conversationId, runId, type: "graph:node-status", payload });
                 if (activeNode?.node === node) activeNode = undefined;
             }

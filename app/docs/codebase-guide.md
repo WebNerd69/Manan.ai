@@ -92,10 +92,11 @@ The tree lists implementation files and groups repeated agent folders by categor
 │   │   │   brainstormingMdMergerContextGen,brainstormingTechResearcher,
 │   │   │   similarProductsResearcher,suggestion,summaryGen}/
 │   │   └── dayToDay/{dayToDayClassifier,dayToDayManager,dayToDayMdMergerContextGen,
-│   │       listMaker,medicineResearch,noteTaker,summarizer}/
+│   │       dayToDaySummaryGen,thingsToRemember,listMaker,medicineResearch,noteTaker,summarizer}/
 │   ├── graphs/{main.graph.ts,agentNodeRegistry.ts,nodeNames.ts,state.ts}
 │   ├── services/
 │   │   ├── appContext/appContext.service.ts
+│   │   ├── webSearch/brainstormingResearch.service.ts # bounded, traceable research helpers
 │   │   ├── calendar/{calendarOAuth.service.ts,tokenCrypto.service.ts}
 │   │   ├── conversations/conversations.service.ts
 │   │   ├── runs/{runExecution.service.ts,runEvents.service.ts}
@@ -188,7 +189,7 @@ The frontend contains the current client implementation. For detailed component 
 | `app/api/chatAgent/route.ts` | Stream chat tokens and source citations |
 | `app/api/chat/sessions/route.ts` | List the signed-in user's chat sessions |
 | `app/api/chat/sessions/[sessionId]/messages/route.ts` | Read a session's latest messages |
-| `app/api/tasks/route.ts` | List and update user-scoped Work Meeting tasks |
+| `app/api/tasks/route.ts`, `app/api/tasks/[id]/route.ts` | List and update user-scoped Work Meeting tasks |
 | `app/api/settings/route.ts` | Read/update user preferences |
 | `app/api/appContext/search/route.ts` | Search the user's App Context |
 | `app/api/reminders/route.ts` | List reminders |
@@ -225,6 +226,8 @@ The listener is **not a LangChain/LangGraph node**. `app/agents/listener/listene
 3. `app/graphs/main.graph.ts` composes the workflow from registered node functions in `agentNodeRegistry.ts`. `nodeNames.ts` supplies stable IDs; `state.ts` defines graph state and reducers. Checkpoint integration is in `setups/graph/langgraphCheckpointer.setup.ts`.
 4. Category manager nodes execute category-specific work and merger/synthesis nodes persist final outputs. Output persistence belongs to the output repository and App Context service.
 
+The graph currently registers 47 nodes. The only authorized topology extension after the original 45-node diagram is the Day-to-Day pair `dayToDaySummaryGenAgent` and `thingsToRememberAgent`; see section 9 of `assumptions.md` for branch wiring. The summary node uses the smart Gemini tier. The Things to remember medical path consumes note taker and medicine research outputs, uses configured Tavily medical domains and a per-run medicine cap, verifies each name against transcript confidence and retrieved sources, and omits claims without a retrieved source. The graph state already carries transcript-quality flags, output language, subcategory, and agent outputs, so no additional state channel is required. `npm run generate:agents` creates missing scaffold files without overwriting authored agent components and regenerates all 47 registry entries.
+
 **Reliability note:** run execution is independent of the GET SSE subscriber. Compact events are persisted to the MongoDB `runEvents` collection with a per-run monotonic `eventId`; `GET .../run/stream` replays events after `Last-Event-ID` and closes at a terminal or category-interrupt state. Execution still depends on the custom Node process being available (this is not a separate durable worker queue).
 
 ### Chat, App Context, reminders
@@ -245,6 +248,8 @@ The four categories are `classroom`, `workMeeting`, `brainstorming`, and `dayToD
 - `index.ts`: exported node/function where present.
 
 `app/agents/shared/runAgent.ts` centralizes common execution concerns. `app/graphs/agentNodeRegistry.ts` maps stable node IDs to implementations; graph topology/routing belongs to `main.graph.ts`, not the frontend. **Do not add, remove, merge, or reorder nodes/edges when implementing client features.** `app/docs/assumptions.md` resolves interpretation of the workflow PDF; update it only with a corresponding intentional workflow change.
+
+Brainstorming's product, technology, and summary research nodes use `app/services/webSearch/brainstormingResearch.service.ts` plus the Tavily adapter in `app/setups/webSearch/tavily.setup.ts`. Keep web-derived claims attached to retrieved and verified source URLs; keep speaker facts attached to transcript quotes. These paths intentionally have dedicated agent prompts and structured schemas rather than the shared transcript-only agent prompt. The Work Meeting researcher remains on its existing shared path. The existing graph streaming service forwards LangGraph `custom` writer events as user-scoped `research:progress` events, which the frontend renders through `RunProgress` and `NodeStatusList`.
 
 ## Conventions for changes
 

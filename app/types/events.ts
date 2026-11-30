@@ -21,6 +21,7 @@ export const TranscriptFinalSchema = z.object({ sessionId: z.string(), text: z.s
 export const ClassificationResultSchema = z.object({ category: z.enum(["classroom", "workMeeting", "brainstorming", "dayToDay"]), confidence: z.number().min(0).max(1), message: UiMessageSchema });
 export const ClassificationNeedsCategorySchema = z.object({ candidates: z.array(z.string()), confidence: z.number().min(0).max(1), message: UiMessageSchema });
 export const GraphNodeStatusSchema = z.object({ node: z.string(), status: z.enum(["started", "completed", "retrying", "failed"]), attempt: z.number().int().positive() });
+export const ResearchProgressSchema = z.object({ node: z.string(), activity: z.string(), current: z.number().int().positive().optional(), total: z.number().int().positive().optional() });
 export const RunCompletedSchema = z.object({ runId: z.string(), status: z.enum(["completed", "needs_review", "insufficient_transcript"]), outputs: z.array(z.string()) });
 export const ReminderCreatedSchema = z.object({ reminderId: z.string(), title: z.string(), status: z.string(), undoToken: z.string().optional() });
 export const ChatTokenSchema = z.object({ token: z.string() });
@@ -37,6 +38,7 @@ export const SocketEventSchemas = {
   "transcript:partial": TranscriptPartialSchema,
   "transcript:final": TranscriptFinalSchema,
   "graph:node-status": GraphNodeStatusSchema,
+  "research:progress": ResearchProgressSchema,
   "reminders:created": ReminderCreatedSchema,
 } as const;
 export const SseEventSchemas = {

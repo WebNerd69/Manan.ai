@@ -41,6 +41,8 @@ export const nodeNames = [
     "summarizerAgent",
     "noteTakerAgent",
     "medicineResearchAgent",
+    "dayToDaySummaryGenAgent",
+    "thingsToRememberAgent",
     "listMakerAgent",
     "dayToDayManagerAgent",
     "dayToDayMdMergerContextGenAgent",
@@ -138,6 +140,10 @@ export const agentDescriptions: Record<NodeName, string> = {
     noteTakerAgent: "Names of medicines; timing of the medicines; prescribed tests.",
     medicineResearchAgent:
         "Research mentioned medicines using reliable web results, describe what they are for, and end with 'Confirm with your doctor or pharmacist.'",
+    dayToDaySummaryGenAgent:
+        "Write a short, plain-language overview of what happened, what was decided or advised, and what happens next for any Day-to-Day subcategory.",
+    thingsToRememberAgent:
+        "For medical conversations, show transcript-grounded clinician instructions and allowlisted, sourced medicine safety information; for economic conversations, list transcript-grounded amounts, deadlines, commitments, and follow-ups.",
     listMakerAgent: "Extract a buying and selling item list from the transcript.",
     dayToDayManagerAgent:
         "Review day-to-day outputs for transcript fidelity, language, missing info, and valid structures. Return a verdict.",
@@ -196,6 +202,8 @@ export function getCategoryForNode(node: NodeName): ConversationCategory | undef
         node === "summarizerAgent" ||
         node === "noteTakerAgent" ||
         node === "medicineResearchAgent" ||
+        node === "dayToDaySummaryGenAgent" ||
+        node === "thingsToRememberAgent" ||
         node === "listMakerAgent" ||
         node === "dayToDayManagerAgent" ||
         node === "dayToDayMdMergerContextGenAgent"

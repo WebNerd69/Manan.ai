@@ -40,6 +40,8 @@ import { runDayToDayClassifier } from "../agents/dayToDay/dayToDayClassifier/day
 import { runSummarizer } from "../agents/dayToDay/summarizer/summarizer.agent";
 import { runNoteTaker } from "../agents/dayToDay/noteTaker/noteTaker.agent";
 import { runMedicineResearch } from "../agents/dayToDay/medicineResearch/medicineResearch.agent";
+import { runDayToDaySummaryGen } from "../agents/dayToDay/dayToDaySummaryGen/dayToDaySummaryGen.agent";
+import { runThingsToRemember } from "../agents/dayToDay/thingsToRemember/thingsToRemember.agent";
 import { runListMaker } from "../agents/dayToDay/listMaker/listMaker.agent";
 import { runDayToDayManager } from "../agents/dayToDay/dayToDayManager/dayToDayManager.agent";
 import { runDayToDayMdMergerContextGen } from "../agents/dayToDay/dayToDayMdMergerContextGen/dayToDayMdMergerContextGen.agent";
@@ -91,6 +93,8 @@ export const agentNodeRegistry: Record<NodeName, AgentNode> = {
     summarizerAgent: runSummarizer,
     noteTakerAgent: runNoteTaker,
     medicineResearchAgent: runMedicineResearch,
+    dayToDaySummaryGenAgent: runDayToDaySummaryGen,
+    thingsToRememberAgent: runThingsToRemember,
     listMakerAgent: runListMaker,
     dayToDayManagerAgent: runDayToDayManager,
     dayToDayMdMergerContextGenAgent: runDayToDayMdMergerContextGen,

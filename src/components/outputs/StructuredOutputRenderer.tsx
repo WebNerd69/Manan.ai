@@ -8,15 +8,17 @@ import { getStructuredOutputKind } from "@src/lib/outputRegistry";
 import { FlashcardDeckSchema, FlowchartSchema, GraphSchema, MindmapSchema } from "@src/types/structuredOutputs";
 import { MarkdownSections } from "./MarkdownSections";
 import { ResourceList } from "./ResourceList";
+import { ThingsToRememberRenderer } from "./dayToDay/ThingsToRememberRenderer";
+import { BrainstormingResearchRenderer } from "./brainstorming/BrainstormingResearchRenderer";
 
 const sectionCardNodes = new Set([
-  "classOverviewGenAgent", "relatedFormulaDerivationProviderAgent", "importantConceptsExplainerAgent",
+  "classOverviewGenAgent", "relatedFormulaDerivationProviderAgent", "importantConceptsExplainerAgent", "dayToDaySummaryGenAgent",
   "workMeetingImportantDatesCollectorAgent", "brainstormingTechResearcherAgent", "similarProductsResearcherAgent",
   "suggestionAgent", "summarizerAgent", "noteTakerAgent", "medicineResearchAgent", "listMakerAgent",
 ]);
 const researchNodes = new Set([
   "textResourceResearchAgent", "videoResourceResearchAgent", "workMeetingTechResearcherAgent",
-  "brainstormingTechResearcherAgent", "similarProductsResearcherAgent", "medicineResearchAgent",
+  "medicineResearchAgent",
 ]);
 
 const MindmapCanvas = dynamic(() => import("./classroom/GraphCanvas").then((module) => module.MindmapCanvas), { ssr: false, loading: () => <div className="h-72 animate-pulse rounded-lg bg-muted"/> });
@@ -26,6 +28,8 @@ const GraphChart = dynamic(() => import("./classroom/GraphChart").then((module) 
 export function StructuredOutputRenderer({ nodeId, structured, markdown, sources = [] }: { nodeId: string; structured: unknown; markdown: string; sources?: string[] }) {
   const kind = getStructuredOutputKind(nodeId);
   let structuredContent: ReactNode | undefined;
+  if (kind === "thingsToRemember") structuredContent = <ThingsToRememberRenderer structured={structured}/>;
+  if (kind === "brainstormingResearch") structuredContent = <BrainstormingResearchRenderer nodeId={nodeId} structured={structured}/>;
   if (kind === "flashcards") {
     const parsed = FlashcardDeckSchema.safeParse(structured);
     if (parsed.success && parsed.data.cards.length) structuredContent = <FlashcardDeck cards={parsed.data.cards}/>;

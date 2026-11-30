@@ -27,6 +27,12 @@ export async function getMongoClient(): Promise<MongoClient> {
     return client;
 }
 
+export async function closeMongoClient(): Promise<void> {
+    const client = globalThis.__mananMongo?.client;
+    globalThis.__mananMongo = {};
+    await client?.close();
+}
+
 async function ensureMongoIndexes(db: Db): Promise<void> {
     const userCollections = [
         "conversations",
@@ -37,6 +43,7 @@ async function ensureMongoIndexes(db: Db): Promise<void> {
         "userSettings",
         "outputs",
         "tasks",
+        "listItems",
         "reminders",
         "chats",
         "calendarCredentials",
@@ -53,5 +60,8 @@ async function ensureMongoIndexes(db: Db): Promise<void> {
         { unique: true },
     );
     await db.collection("transcriptionJobs").createIndex({ userId: 1, jobId: 1 }, { unique: true });
+    await db.collection("tasks").createIndex({ userId: 1, taskId: 1 }, { unique: true, sparse: true });
+    await db.collection("listItems").createIndex({ userId: 1, conversationId: 1, itemKey: 1 }, { unique: true });
+    await db.collection("listItems").createIndex({ userId: 1, outputId: 1 });
     await db.collection("userSettings").createIndex({ userId: 1 }, { unique: true });
 }

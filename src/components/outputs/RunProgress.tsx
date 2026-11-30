@@ -6,7 +6,7 @@ import { Card, CardContent } from "@src/components/ui/card";
 import { nodeLabels, type FrontendNodeId, type NodeLabel } from "@src/lib/nodeLabels";
 import type { RunClientEvent } from "@src/hooks/useRunStream";
 
-type NodeState = { status: "started" | "completed" | "retrying" | "failed"; attempt: number };
+type NodeState = { status: "started" | "completed" | "retrying" | "failed"; attempt: number; activity?: string };
 type StageState = "queued" | "running" | "completed" | "needs_input";
 type Stage = { label: string; state: StageState };
 
@@ -54,11 +54,16 @@ export function RunProgress({ events, category, awaitingCategory, completed, run
   const { currentActivity, nodeStates, groupedNodes, stages } = useMemo(() => {
     const states = new Map<string, NodeState>();
     let activeNode: string | undefined;
+    let latestResearchActivity: { node: string; activity: string } | undefined;
     let detectedCategory = category;
     for (const event of events) {
       if (event.type === "graph:node-status") {
         states.set(event.payload.node, { status: event.payload.status, attempt: event.payload.attempt });
         activeNode = event.payload.status === "started" || event.payload.status === "retrying" ? event.payload.node : activeNode === event.payload.node ? undefined : activeNode;
+      } else if (event.type === "research:progress") {
+        latestResearchActivity = { node: event.payload.node, activity: event.payload.activity };
+        const current = states.get(event.payload.node);
+        states.set(event.payload.node, { status: current?.status ?? "started", attempt: current?.attempt ?? 1, activity: event.payload.activity });
       } else if (event.type === "classification:result") detectedCategory = event.payload.category;
     }
 
@@ -85,7 +90,8 @@ export function RunProgress({ events, category, awaitingCategory, completed, run
     const focused = activeNode ? nodeLabels[activeNode as FrontendNodeId]?.label : undefined;
     const failed = events.some((event) => event.type === "error") || [...states.values()].some((state) => state.status === "failed");
     const completedMessage = runStatus === "needs_review" ? "Finished · needs review" : runStatus === "insufficient_transcript" ? "Not enough speech to process" : "Saved to your knowledge base";
-    const activity = completed ? completedMessage : awaitingCategory ? "Choose a category to continue" : failed ? "Run failed. Review the failed step and retry." : focused ? `${focused} is working` : stageList.find((stage) => stage.state === "running")?.label ?? "Waiting for the next stage";
+    const liveResearch = activeNode && latestResearchActivity?.node === activeNode ? latestResearchActivity.activity : undefined;
+    const activity = completed ? completedMessage : awaitingCategory ? "Choose a category to continue" : failed ? "Run failed. Review the failed step and retry." : liveResearch ?? (focused ? `${focused} is working` : stageList.find((stage) => stage.state === "running")?.label ?? "Waiting for the next stage");
 
     const relevantNodeIds = Object.keys(nodeLabels).filter((id) => {
       const nodeGroup = nodeLabels[id as FrontendNodeId].group;
@@ -113,7 +119,7 @@ export function RunProgress({ events, category, awaitingCategory, completed, run
       <div className="grid gap-4 border-t p-4 sm:grid-cols-2 xl:grid-cols-3">
         {Object.entries(groupedNodes).map(([group, nodes]) => <section key={group} aria-label={`${group} workflow steps`}>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h3>
-          <ul className="space-y-1">{nodes.map(({ id, label, state }) => <li key={id} title={label.description} className="flex min-h-9 items-center justify-between gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted/60"><span className="truncate">{label.label}</span><span className={`shrink-0 ${state?.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{state ? labelForStatus(state.status, state.attempt) : "Queued"}</span></li>)}</ul>
+          <ul className="space-y-1">{nodes.map(({ id, label, state }) => <li key={id} title={label.description} className="flex min-h-9 items-center justify-between gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted/60"><span className="min-w-0"><span className="block truncate">{label.label}</span>{state?.activity && state.status !== "completed" && <span className="block truncate text-muted-foreground">{state.activity}</span>}</span><span className={`shrink-0 ${state?.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{state ? labelForStatus(state.status, state.attempt) : "Queued"}</span></li>)}</ul>
         </section>)}
       </div>
     </details>

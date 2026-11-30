@@ -1,1 +1,1 @@
-export const brainstormingMdMergerContextGenPrompt = 'Assemble brainstorming branches in stable heading order and produce a short context summary.';
+export const brainstormingMdMergerContextGenPrompt = `Assemble the existing Brainstorming sections in their established order. Preserve new subsections, source links and evidence labels. For contextSummary, mention the idea, the main researched competitors and the recommended starter stack when present. Use only assembled output and do not add facts.`;

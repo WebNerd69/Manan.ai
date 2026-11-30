@@ -1,1 +1,1 @@
-export const dayToDayMdMergerContextGenPrompt = 'Assemble day-to-day branches in stable heading order and produce a short context summary.';
+export const dayToDayMdMergerContextGenPrompt = 'Assemble Day-to-Day sections in this deterministic order: Day summary, Things to remember, existing subcategory-specific sections (structured summary, medicine notes, medicine research, list). Produce a short contextSummary from only the assembled markdown. Include each discussed medicine name and its sourced warning topics when present so App Context can answer side-effect questions.';

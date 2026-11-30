@@ -42,6 +42,10 @@ The run POST atomically claims a conversation lock and starts execution independ
 
 Chat retrieves App Context and memory, streams an answer with source metadata, and stores chat records. Reminders use the Calendar integration with server-side OAuth token handling.
 
+Brainstorming retains its existing node and edge topology. Its product, technology, and summary nodes use `app/services/webSearch/brainstormingResearch.service.ts` over the Tavily setup: advanced searches, extracted page content, URL verification, evidence filtering, source diversity, custom progress events, and run-scoped caching/concurrency/call budgets. Defaults are 10 planned queries per researcher, 6 products, concurrency 3, 40 total Tavily calls, and a 25-second request timeout; summary alternatives use at most 3 searches. `brainstormingManagerAgent` checks trace volume and source/evidence rules and feeds precise deficiencies into the existing redo cycle. Configuration is in `.env.example` and `app/config/env.config.ts`.
+
+The Day-to-Day graph has 47 registered nodes after the authorized addition of `dayToDaySummaryGenAgent` and `thingsToRememberAgent`. The subcategory classifier starts the existing Doctor, Medical shop, or Economic branch and runs the narrative summary in parallel. Doctor and Medical shop branches use note taker → medicine research → Things to remember; Economic runs list maker, general Things to remember, and the summary in parallel. The existing manager joins the active paths before the deterministic-order merger and App Context write. Medical side-effect claims are sourced from allowlisted Tavily results; uncertain medicine names produce a verification notice without side-effect claims.
+
 ## Canonical architecture reference
 
 For the detailed file tree, file ownership, route map, request flows, and agent inventory, read [`codebase-architecture.md`](./codebase-architecture.md). The [codebase guide](./codebase-guide.md) has additional engineering notes. For endpoint and event payloads read [`api.md`](./api.md) and [`events.md`](./events.md). For graph interpretation, read [`assumptions.md`](./assumptions.md) before changing workflow behavior.

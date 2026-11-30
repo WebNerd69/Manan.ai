@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "run:graph": "tsx app/scripts/runGraph.ts",
-    "generate:agents": "tsx app/scripts/generateAgentScaffold.ts"
+    "generate:agents": "tsx app/scripts/generateAgentScaffold.ts",
+    "backfill:list-items": "tsx app/scripts/backfillListItems.ts"
   },
   "dependencies": {
     "@clerk/backend": "^2.20.0",
