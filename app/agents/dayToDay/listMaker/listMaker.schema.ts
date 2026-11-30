@@ -7,3 +7,13 @@ export const ListMakerStructuredSchema = z.object({
     type: z.enum(["buy", "sell"]),
   })).max(200),
 });
+
+// Gemini's structured-output schema is kept deliberately small. Runtime
+// consumers continue to validate stored list data with ListMakerStructuredSchema.
+export const ListMakerModelSchema = z.object({
+  items: z.array(z.object({
+    text: z.string(),
+    quantity: z.string().optional(),
+    type: z.enum(["buy", "sell"]),
+  })),
+});
