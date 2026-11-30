@@ -20,6 +20,9 @@ import { OfflineBanner } from "@src/components/feedback/OfflineBanner";
 import { RunTracker } from "@src/components/layout/RunTracker";
 import { UserMenu } from "@src/components/layout/UserMenu";
 import { useChatSessions } from "@src/hooks/useChat";
+import { SetupBanner } from "@src/components/feedback/SetupBanner";
+import type { Feature } from "@/app/config/features.config";
+import { useClerkConfigured } from "@src/providers/clerk-safe";
 
 const links = [
     { href: "/dashboard", label: "Dashboard", icon: Home },
@@ -28,10 +31,11 @@ const links = [
     { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, features }: { children: React.ReactNode; features: Record<Feature, { configured: boolean; envVars: readonly string[] }> }) {
     const pathname = usePathname();
+    const clerkConfigured = useClerkConfigured();
     const searchParams = useSearchParams();
-    const sessions = useChatSessions();
+    const sessions = useChatSessions(clerkConfigured);
     const [recentsOpen, setRecentsOpen] = useState(pathname === "/chat");
     const { setTheme, theme } = useTheme();
     return (
@@ -83,7 +87,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </button>
                     {recentsOpen && (
                         <div className="max-h-64 space-y-1 overflow-y-auto pl-2">
-                            {sessions.isPending ? (
+                            {!clerkConfigured ? (
+                                <p className="px-3 py-2 text-xs text-muted-foreground">Authentication key not set</p>
+                            ) : sessions.isPending ? (
                                 <p className="px-3 py-2 text-xs text-muted-foreground">
                                     Loading chats…
                                 </p>
@@ -160,6 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                 </header>
                 <OfflineBanner />
+                <div className="px-4 pt-4 md:px-8"><SetupBanner features={features} /></div>
                 <RunTracker />
                 {children}
             </main>

@@ -12,12 +12,12 @@ const ChatMessagesSchema = z.object({ messages: z.array(z.object({ _id: z.unknow
 export const chatSessionsKey = ["chat-sessions"] as const;
 export const chatMessagesKey = (sessionId: string) => ["chat-messages", sessionId] as const;
 
-export function useChatSessions() {
-  return useQuery({ queryKey: chatSessionsKey, queryFn: () => apiRequest("/api/chat/sessions", ChatSessionsSchema) });
+export function useChatSessions(enabled = true) {
+  return useQuery({ queryKey: chatSessionsKey, enabled, queryFn: () => apiRequest("/api/chat/sessions", ChatSessionsSchema) });
 }
 
-export function useChatMessages(sessionId: string) {
-  return useQuery({ queryKey: chatMessagesKey(sessionId), enabled: Boolean(sessionId), queryFn: async () => (await apiRequest(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`, ChatMessagesSchema)).messages });
+export function useChatMessages(sessionId: string, authenticated = true) {
+  return useQuery({ queryKey: chatMessagesKey(sessionId), enabled: Boolean(sessionId) && authenticated, queryFn: async () => (await apiRequest(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`, ChatMessagesSchema)).messages });
 }
 
 export function useChatStream() {

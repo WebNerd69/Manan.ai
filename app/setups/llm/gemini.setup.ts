@@ -3,6 +3,7 @@ import type { ModelTier } from "@/app/config/models.config";
 import { getEnv } from "@/app/config/env.config";
 import { logger } from "@/types/lib/logger";
 import { withExponentialBackoff } from "@/types/lib/retry";
+import { assertConfigured } from "@/app/config/features.config";
 
 type ModelOptions = { temperature?: number; maxOutputTokens?: number };
 type ModelCache = Partial<Record<ModelTier, ChatGoogleGenerativeAI>>;
@@ -12,8 +13,8 @@ declare global {
 
 function makeModel(tier: ModelTier, options: ModelOptions = {}): ChatGoogleGenerativeAI {
     const env = getEnv();
+    assertConfigured("gemini");
     const apiKey = env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("Missing required environment variable GEMINI_API_KEY");
     const model = tier === "smart" ? env.GEMINI_MODEL_SMART : env.GEMINI_MODEL_FAST;
     return new ChatGoogleGenerativeAI({ apiKey, model, ...options });
 }

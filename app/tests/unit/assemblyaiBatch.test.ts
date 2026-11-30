@@ -2,13 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { submitBatchTranscription, getBatchTranscription } from "@/services/transcription/assemblyaiBatch.service";
 
 const mocks = vi.hoisted(() => ({ getMongoDb: vi.fn() }));
-vi.mock("@/config/env.config", () => ({ getEnv: () => ({ ASSEMBLYAI_API_KEY: "test-secret" }) }));
+vi.mock("@/config/env.config", () => ({ getEnv: () => ({ ASSEMBLYAI_API_KEY: "test-secret" }), isSet: (value: string) => Boolean(value) }));
 vi.mock("@/setups/db/mongodb.setup", () => ({ getMongoDb: mocks.getMongoDb }));
 
-afterEach(() => vi.unstubAllGlobals());
+const originalAssemblyKey = process.env.ASSEMBLYAI_API_KEY;
+afterEach(() => {
+  vi.unstubAllGlobals();
+  if (originalAssemblyKey === undefined) delete process.env.ASSEMBLYAI_API_KEY; else process.env.ASSEMBLYAI_API_KEY = originalAssemblyKey;
+});
 
 describe("AssemblyAI batch transcription", () => {
   it("uploads audio directly to AssemblyAI and stores only the job reference", async () => {
+    process.env.ASSEMBLYAI_API_KEY = "test-secret";
     const insertOne = vi.fn().mockResolvedValue({ insertedId: "job-doc" });
     mocks.getMongoDb.mockResolvedValue({ collection: () => ({ insertOne }) });
     const fetchMock = vi.fn()
@@ -42,6 +47,7 @@ describe("AssemblyAI batch transcription", () => {
   });
 
   it("returns normalized word segments and the detected language when complete", async () => {
+    process.env.ASSEMBLYAI_API_KEY = "test-secret";
     const job = { _id: "db-job", userId: "user-1", jobId: "fce2e473-137b-488c-8c97-671fc5c5c71a", providerTranscriptId: "provider-1", status: "processing" };
     const updateOne = vi.fn().mockResolvedValue({ modifiedCount: 1 });
     mocks.getMongoDb.mockResolvedValue({ collection: () => ({ findOne: vi.fn().mockResolvedValue(job), updateOne }) });

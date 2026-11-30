@@ -5,6 +5,7 @@ import { getEnv } from "@/config/env.config";
 import { getMongoDb } from "@/setups/db/mongodb.setup";
 import { TranscriptSegmentSchema } from "@/types/events";
 import { BATCH_SPEECH_MODELS } from "@/config/transcriptionCapabilities.config";
+import { assertConfigured } from "@/app/config/features.config";
 
 const ASSEMBLYAI_API = "https://api.assemblyai.com/v2";
 const BatchUploadSchema = z.object({ upload_url: z.string().url() });
@@ -46,7 +47,7 @@ export async function submitBatchTranscription(input: {
     languageDetection: boolean;
 }) {
     const env = getEnv();
-    if (!env.ASSEMBLYAI_API_KEY) throw new AppError("TRANSCRIPTION_NOT_CONFIGURED", "Transcription is not configured on this server.", 503);
+    assertConfigured("assemblyai");
 
     const uploadResponse = await fetch(`${ASSEMBLYAI_API}/upload`, {
         method: "POST",
@@ -99,7 +100,7 @@ export async function getBatchTranscription(userId: string, jobId: string) {
     if (job.status === "failed") return { jobId, status: "failed" as const };
 
     const env = getEnv();
-    if (!env.ASSEMBLYAI_API_KEY) throw new AppError("TRANSCRIPTION_NOT_CONFIGURED", "Transcription is not configured on this server.", 503);
+    assertConfigured("assemblyai");
     const response = await fetch(`${ASSEMBLYAI_API}/transcript/${encodeURIComponent(String(job.providerTranscriptId))}`, {
         headers: { authorization: env.ASSEMBLYAI_API_KEY },
         cache: "no-store",

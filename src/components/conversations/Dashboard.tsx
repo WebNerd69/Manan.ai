@@ -9,6 +9,7 @@ import { useConversations } from "@src/hooks/useConversations";
 import { conversationId } from "@src/types/client";
 import { copy } from "@src/lib/copy";
 import { TodayBubble } from "@src/components/today/TodayBubble";
+import { useClerkConfigured } from "@src/providers/clerk-safe";
 const categoryLabel: Record<string, string> = {
     classroom: "Classroom",
     workMeeting: "Work meeting",
@@ -32,7 +33,8 @@ const categories = [
     { id: "dayToDay", label: "Day-to-day" },
 ] as const;
 export function Dashboard() {
-    const conversations = useConversations();
+    const clerkConfigured = useClerkConfigured();
+    const conversations = useConversations(clerkConfigured);
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState<(typeof categories)[number]["id"]>("all");
     const rows = useMemo(
@@ -45,6 +47,7 @@ export function Dashboard() {
             ),
         [category, conversations.data, query],
     );
+    if (!clerkConfigured) return <div className="mx-auto max-w-5xl px-5 pt-8 pb-28 sm:px-8"><PageHeader title="Your conversations" description="A thoughtful record of what you learn, decide and explore." /><Card><CardContent className="p-6 text-sm text-muted-foreground">Authentication key not set. Sign-in is required to load saved conversations.</CardContent></Card></div>;
     return (
         <div className="mx-auto max-w-5xl px-5 pt-8 pb-28 sm:px-8 sm:pt-8 sm:pb-28">
             <PageHeader

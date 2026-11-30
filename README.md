@@ -1,168 +1,63 @@
 # Manan AI
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/) [![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/) [![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C)](https://langchain-ai.github.io/langgraphjs/)
+Manan AI turns conversations into useful notes, research, reminders, and next steps. It supports classroom sessions, work meetings, brainstorming, and day-to-day conversations.
 
-Manan AI is an AI-assisted meeting and collaboration platform. It combines real-time transcription, conversational workflows, meeting analysis, document and repository context, calendar integrations, and agent-based task automation in a Next.js application.
+## Start in one command
 
-## Features
+Install Docker Desktop, then run:
 
-- Real-time meeting transcription through AssemblyAI and Socket.IO
-- LangGraph/LangChain conversation workflows
-- Google Gemini-powered meeting analysis and agent responses
-- Authentication and route protection with Clerk
-- Persistent meeting, chat, graph, and memory data in MongoDB
-- Redis-backed LangGraph checkpointing and agent memory
-- Google Calendar integration and reminders
-- Tavily-powered research
-- Meeting agent modes for classroom, brainstorming, and work meetings
-- Interactive graphs, repository views, configuration screens, and documentation
-
-## Tech Stack
-
-| Area | Technology |
-| --- | --- |
-| Framework | Next.js 16, React 19 |
-| Language | TypeScript |
-| Styling | Tailwind CSS, Radix UI |
-| AI orchestration | LangChain, LangGraph, Google Gemini |
-| Transcription | AssemblyAI |
-| Authentication | Clerk |
-| Database | MongoDB |
-| Memory/checkpoints | Redis via LangGraph adapters |
-| Real-time | Socket.IO |
-| Data fetching | TanStack Query |
-| Testing | Vitest, Testing Library, jsdom |
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 20.9 or newer
-- npm
-- MongoDB
-- Service credentials for Clerk, Google Gemini, AssemblyAI, Redis, and any optional integrations
-
-### Installation
-
-```bash
-npm install
-cp .env.example .env.local
+```sh
+docker compose up --build
 ```
 
-Fill in the required values in `.env.local`. At minimum, configure authentication, AI, database, transcription, and Redis variables relevant to the features you plan to use.
+Open [http://localhost:3000](http://localhost:3000). The app and its MongoDB service start without a `.env` file or vendor keys. The landing page and app shell remain available; integrations show setup notices until configured. To stop the app, press Ctrl+C or run `docker compose down`.
 
-Start MongoDB locally or provide a hosted `MONGODB_URI`, then run:
+For local Node development, use Node 22 and run `npm ci && npm run dev`.
 
-```bash
-npm run dev
-```
+## Optional keys
 
-Open [http://localhost:3000](http://localhost:3000).
+| Feature | Environment variable(s) | What appears when missing |
+| --- | --- | --- |
+| Google Gemini | `GEMINI_API_KEY` | Google API key notice; processing and chat are disabled. |
+| Clerk authentication | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Authentication key notice; sign-in is unavailable and protected APIs return 503. |
+| MongoDB | `MONGODB_URI` | Health reports `not_configured`; data operations report the missing key. Docker Compose supplies MongoDB automatically. |
+| Redis Iris agent memory | `REDIS_IRIS_AGENT_MEMORY_URL`, `REDIS_IRIS_AGENT_MEMORY_TOKEN`, `REDIS_IRIS_AGENT_MEMORY_STORE_ID` | App context is skipped; completed data remains saved in MongoDB. |
+| Redis Iris LangCache | `REDIS_IRIS_LANGCACHE_URL`, `REDIS_IRIS_LANGCACHE_TOKEN`, `REDIS_IRIS_LANGCACHE_CACHE_ID` | Semantic cache is skipped; MongoDB remains the source of truth. |
+| AssemblyAI | `ASSEMBLYAI_API_KEY` | AssemblyAI key notice; recording/transcription is disabled. |
+| Tavily research | `TAVILY_API_KEY` | Tavily key notice and research-unavailable output flags. |
+| Google Calendar | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Calendar credentials notice; connect is disabled. |
 
-For a persistent server or production build:
-
-```bash
-npm run build
-npm start
-```
-
-## Environment Variables
-
-The repository includes a complete template in [`.env.example`](.env.example). Important groups include:
-
-- `GEMINI_API_KEY` and Gemini model configuration
-- `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and Clerk JWT settings
-- `MONGODB_URI` and `MONGODB_DATABASE`
-- Redis Iris memory and LangCache settings
-- `ASSEMBLYAI_API_KEY` for live transcription
-- Google OAuth credentials and redirect URI
-- `TAVILY_API_KEY` for research
-- `TOKEN_ENCRYPTION_KEY` for encrypted integration credentials
-
-Never commit `.env.local` or real API credentials.
-
-### Clerk phone sign-in
-
-To let users sign in or register with a phone number, enable **Sign-in with phone** and **Sign-up with phone** in the Clerk Dashboard under **User & authentication → Phone**. Choose the phone verification method you want users to use (for example, SMS code). Then check the **SMS → Settings** country allowlist and enable the countries your users' numbers belong to; Clerk rejects OTP requests for countries that are disabled. The sign-in and sign-up pages use Clerk's prebuilt components, which show the enabled methods automatically.
-
-## ***add your ip address in next.config.ts - allowedDevOrigins: ["192.168.122.182",] <--- here***
-
-## Available Scripts
-
-```bash
-npm run dev                 # Start the development server
-npm run build               # Create a production build
-npm start                   # Start the application/server
-npm run typecheck           # Run TypeScript checks
-npm test                    # Run Vitest tests
-npm run run:graph -- classroom  # Run a graph fixture
-npm run generate:agents     # Generate agent scaffolding
-```
-
-The graph script accepts `classroom`, `workMeeting`, `brainstorming`, and `dayToDay` fixtures.
-
-## Project Structure
-
-```text
-app/                  Next.js routes, APIs, services, server code, and workflows
-src/components/       Shared React components
-src/hooks/            Client hooks
-src/lib/              Shared libraries and utilities
-src/providers/        Application providers
-src/styles/           Global and component styles
-src/types/            Shared TypeScript types
-public/               Public static assets
-app/docs/             API and architecture documentation
-app/tests/            Test fixtures and application tests
-```
+See [`.env.example`](.env.example) for optional model names, OAuth URLs, research limits, and tuning values. Empty values and obvious placeholders count as unset. Never commit real credentials.
 
 ## Architecture
 
-Manan AI separates browser interactions, Next.js API routes, workflow orchestration, and persistent services:
+The `src/` tree contains the Next.js browser experience, hooks, and shared UI. The root `app/` tree contains App Router pages and APIs, services, repositories, integration setups, and the TypeScript custom server. The custom server runs Next.js and Socket.IO on the same `0.0.0.0:3000` listener. MongoDB stores application records and graph checkpoints. Vendor integrations are created lazily when their features are used. `/api/health` reports configured feature booleans and MongoDB state without returning secret values.
 
-1. Clerk authenticates users and protects application routes.
-2. Socket.IO streams meeting audio or transcript events to the server.
-3. AssemblyAI performs live speech transcription.
-4. LangGraph executes meeting-specific agent workflows.
-5. Gemini generates responses and structured analysis.
-6. MongoDB stores application data while Redis supports graph checkpoints and memory.
-7. Optional integrations provide calendar reminders and web research.
+The multi-agent graph classifies each transcript and routes it to the selected workflow: classroom, work meeting, brainstorming, or day-to-day. Specialized agents produce structured outputs; manager nodes review the results and can retry their existing branch within the configured limit. Research agents use Tavily when configured. The graph topology is documented in [the architecture guide](app/docs/codebase-architecture.md).
 
-Documentation:
+## Original work
 
-- [API documentation](app/docs/api.md)
-- [System architecture](app/docs/architecture.md)
-- [Codebase architecture](app/docs/codebase-architecture.md)
-- [Codebase guide](app/docs/codebase-guide.md)
-- [Frontend guide](app/docs/frontend.md)
-- [Event model](app/docs/events.md)
-- [Open questions](app/docs/open-questions.md)
+This repository contains a substantial hand-built TypeScript application. `scripts/loc.sh` counts the authored lines by area and excludes generated shadcn UI primitives, tests, build output, dependencies, and lockfiles. Approximate current source counts:
 
-## Testing and Checks
+<!-- LOC_COUNTS_START -->
+- Agents: approximately 1,943 lines
+- Graph and state: approximately 1,410 lines
+- Services and repositories: approximately 1,582 lines
+- Lazy integrations: approximately 646 lines
+- Frontend components, hooks, and libraries: approximately 6,296 lines
+- Research logic: approximately 1,526 lines (included within the agents and services counts)
+<!-- LOC_COUNTS_END -->
 
-```bash
-npm run typecheck
-npm test
-npm run build
+The major authored areas include the conversation and category agents, the LangGraph routing and state, domain services and MongoDB repositories, lazy vendor setups, React components and hooks, and the research planning and source-validation logic. The UI primitives in `src/components/ui/` are excluded from the frontend count.
+
+## Make the GitHub repository public
+
+I have not changed the repository's visibility. When you are ready, use **GitHub → Settings → Danger Zone → Change visibility**, or run:
+
+```sh
+gh repo edit <owner>/<repo> --visibility public --accept-visibility-change-consequences
 ```
-
-For a workflow-level smoke test with configured credentials:
-
-```bash
-npm run run:graph -- classroom
-```
-
-## Live Microphone Capture
-
-The browser listener streams 16 kHz PCM audio chunks through the authenticated Socket.IO connection. AssemblyAI credentials remain on the server, while the client only opens a protected socket and sends audio data.
-
-## Contributing
-
-1. Fork the repository.
-2. Create a feature branch: `git checkout -b feature/my-change`
-3. Make and test your changes.
-4. Run type checks and tests before opening a pull request.
 
 ## License
 
-No license is currently specified for this repository. All rights are reserved unless the repository owner provides a license in the future.
+MIT. See [LICENSE](LICENSE).

@@ -7,6 +7,7 @@ import { getEnv } from "@/config/env.config";
 import { saveAgentOutput } from "@/repositories/outputs.repository";
 import { ThingsToRememberSchema, type RememberedMedicine, type ThingsToRemember } from "./thingsToRemember.schema";
 import { thingsToRememberPrompt } from "./thingsToRemember.prompt";
+import { isConfigured } from "@/app/config/features.config";
 
 const QuoteFactSchema = z.object({ text: z.string(), sourceQuote: z.string() });
 const ConversationFactsSchema = z.object({
@@ -120,7 +121,7 @@ export async function researchedMedicine(candidate: Candidate, state: MainStateT
   try { sources = await searchMedicine(candidate, domains); }
   catch { sources = []; }
   if (!sources.length) {
-    return { unavailable: true, medicine: { nameAsHeard: candidate.nameAsHeard, ...(candidate.resolvedName ? { resolvedName: candidate.resolvedName } : {}), verified: false, ...(candidate.timingFromConversation ? { timingFromConversation: candidate.timingFromConversation } : {}), commonSideEffects: [], seriousSideEffects: [], whatMayHappenAfterUse: [], precautions: [], whenToContactDoctor: [], sources: [], flags: [{ type: "research_unavailable", text: candidate.nameAsHeard, reason: "Medicine side-effect information couldn't be loaded." }, { type: "verify", text: candidate.nameAsHeard, reason: "The retrieved safety information is unavailable; confirm with a pharmacist." }] } };
+    return { unavailable: true, medicine: { nameAsHeard: candidate.nameAsHeard, ...(candidate.resolvedName ? { resolvedName: candidate.resolvedName } : {}), verified: false, ...(candidate.timingFromConversation ? { timingFromConversation: candidate.timingFromConversation } : {}), commonSideEffects: [], seriousSideEffects: [], whatMayHappenAfterUse: [], precautions: [], whenToContactDoctor: [], sources: [], flags: [{ type: "research_unavailable", text: isConfigured("tavily") ? candidate.nameAsHeard : "Tavily API key not set", reason: isConfigured("tavily") ? "Medicine side-effect information couldn't be loaded." : "Tavily API key not set; medical research is unavailable." }, { type: "verify", text: candidate.nameAsHeard, reason: "The retrieved safety information is unavailable; confirm with a pharmacist." }] } };
   }
   let extraction: z.infer<typeof MedicalExtractionSchema>;
   try {
@@ -129,7 +130,7 @@ export async function researchedMedicine(candidate: Candidate, state: MainStateT
       new HumanMessage(JSON.stringify({ nameAsHeard: candidate.nameAsHeard, outputLanguage: state.outputLanguage, sources: sources.map(({ title, url, content }) => ({ title, url, content })) })),
     ]));
   } catch {
-    return { unavailable: true, medicine: { nameAsHeard: candidate.nameAsHeard, ...(candidate.resolvedName ? { resolvedName: candidate.resolvedName } : {}), verified: false, ...(candidate.timingFromConversation ? { timingFromConversation: candidate.timingFromConversation } : {}), commonSideEffects: [], seriousSideEffects: [], whatMayHappenAfterUse: [], precautions: [], whenToContactDoctor: [], sources: [], flags: [{ type: "research_unavailable", text: candidate.nameAsHeard, reason: "The retrieved sources could not be safely processed." }, { type: "verify", text: candidate.nameAsHeard, reason: "Check the medicine label or ask a pharmacist." }] } };
+    return { unavailable: true, medicine: { nameAsHeard: candidate.nameAsHeard, ...(candidate.resolvedName ? { resolvedName: candidate.resolvedName } : {}), verified: false, ...(candidate.timingFromConversation ? { timingFromConversation: candidate.timingFromConversation } : {}), commonSideEffects: [], seriousSideEffects: [], whatMayHappenAfterUse: [], precautions: [], whenToContactDoctor: [], sources: [], flags: [{ type: "research_unavailable", text: isConfigured("tavily") ? candidate.nameAsHeard : "Tavily API key not set", reason: isConfigured("tavily") ? "The retrieved sources could not be safely processed." : "Tavily API key not set; medical research is unavailable." }, { type: "verify", text: candidate.nameAsHeard, reason: "Check the medicine label or ask a pharmacist." }] } };
   }
   return { medicine: buildResearchedMedicine(candidate, extraction, sources, domains), unavailable: false };
 }
@@ -168,7 +169,7 @@ export async function runThingsToRemember(state: MainStateType): Promise<AgentNo
     ...medicines.flatMap((medicine) => medicine.flags),
     ...(notResearched.length ? [{ type: "research_unavailable" as const, text: `${notResearched.length} medicine(s) not researched`, reason: "The configured medicine research limit was reached." }] : []),
     ...(!facts.fromConversation.length && !candidateCount && medical ? [{ type: "not_mentioned" as const, text: "No clinician instructions or medicines identified", reason: "Not mentioned in the transcript." }] : []),
-    ...(unavailable ? [{ type: "research_unavailable" as const, text: "Some medicine research was unavailable", reason: "Tavily results were unavailable for one or more medicines." }] : []),
+    ...(unavailable ? [{ type: "research_unavailable" as const, text: isConfigured("tavily") ? "Some medicine research was unavailable" : "Tavily API key not set", reason: isConfigured("tavily") ? "Tavily results were unavailable for one or more medicines." : "Tavily API key not set; medical research is unavailable." }] : []),
   ];
   const structured = ThingsToRememberSchema.parse({
     variant: variantForSubCategory(state.subCategory),

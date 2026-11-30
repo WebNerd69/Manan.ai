@@ -18,6 +18,7 @@ import { useConversations } from "@src/hooks/useConversations";
 import { workspaceSourceHref } from "@src/lib/sourceCitation";
 import { conversationId } from "@src/types/client";
 import { resolveChatConversationScope } from "@src/lib/chatScope";
+import { useClerkConfigured, useFeatureConfigured } from "@src/providers/clerk-safe";
 
 const suggestions = [
     "What formulas did we cover?",
@@ -25,10 +26,12 @@ const suggestions = [
     "What did the doctor say about timing?",
 ];
 export function ChatPage() {
+    const clerkConfigured = useClerkConfigured();
+    const geminiConfigured = useFeatureConfigured("gemini");
     const queryClient = useQueryClient();
     const searchParams = useSearchParams();
     const router = useRouter();
-    const conversations = useConversations();
+    const conversations = useConversations(clerkConfigured);
     const [sessionId, setSessionId] = useState("");
     const [scope, setScope] = useState("");
     const [scopeOpen, setScopeOpen] = useState(false);
@@ -38,7 +41,7 @@ export function ChatPage() {
     const [pendingUserMessage, setPendingUserMessage] = useState<string>();
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const chat = useChatStream();
-    const messages = useChatMessages(sessionId);
+    const messages = useChatMessages(sessionId, clerkConfigured);
 
     useEffect(() => {
         const timer = window.setInterval(() => {
@@ -88,7 +91,7 @@ export function ChatPage() {
     async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const content = draft.trim();
-        if (!content || !sessionId || chat.streaming) return;
+        if (!content || !sessionId || chat.streaming || !geminiConfigured || !clerkConfigured) return;
         setDraft("");
         setPendingUserMessage(content);
         try {
@@ -118,8 +121,11 @@ export function ChatPage() {
         !messages.isPending && currentMessages.length === 0 && !pendingUserMessage;
     const longInput = draft.length > 90;
 
+    if (!clerkConfigured) return <section className="mx-auto max-w-3xl p-6 sm:p-10"><h1 className="text-2xl font-semibold">Chat</h1><p className="mt-3 rounded-xl border p-4 text-sm">Authentication key not set. Sign-in is required to load chat history.</p>{!geminiConfigured && <p className="mt-3 rounded-xl border p-4 text-sm">Google API key not set. Chat is disabled.</p>}</section>;
+
     return (
         <div className="relative mx-auto flex h-[calc(100dvh-4rem)] max-w-6xl flex-col overflow-hidden p-4 sm:p-8">
+            {!geminiConfigured && <p role="status" className="mb-3 rounded-xl border p-3 text-sm">Google API key not set. Chat is disabled.</p>}
             <header className="pointer-events-none absolute right-4 top-4 z-10 sm:right-8 sm:top-8">
                 {chat.streaming && (
                     <Button
@@ -282,7 +288,7 @@ export function ChatPage() {
                                 placeholder={suggestions[suggestionIndex]}
                                 rows={1}
                                 maxLength={10_000}
-                                disabled={chat.streaming || !sessionId}
+                                disabled={chat.streaming || !sessionId || !geminiConfigured}
                             />
                             <div
                                 className={

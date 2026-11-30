@@ -4,6 +4,7 @@ import { invokeModelWithFallback } from "@/setups/llm/gemini.setup";
 import { AgentOutputSchema, type AgentNodeResult, type AgentOutput, type MainStateType } from "@/graphs/state";
 import { fastTierNodes, type NodeName } from "@/graphs/nodeNames";
 import { logger } from "@/types/lib/logger";
+import { isConfigured } from "@/app/config/features.config";
 import { saveAgentOutput } from "@/repositories/outputs.repository";
 import { searchTavily } from "@/setups/webSearch/tavily.setup";
 
@@ -79,7 +80,8 @@ export async function executeResearchNode(nodeId: NodeName, specialty: string, s
   const workingState = { ...state, retrievedContext: [...state.retrievedContext, ...researchContext] };
   const response = await invokeAgent(nodeId, `${specialty}\nUse the supplied Tavily results for external claims. If there are no results, say research is unavailable and provide no external claims.`, workingState);
   const attempt = (state.retryCount[state.category ?? ""] ?? 0) + 1;
-  const flags = [...response.flags, ...(unavailable ? [{ type: "research_unavailable" as const, text: "External research could not be retrieved", reason: "Tavily request failed or is not configured" }] : [])];
+  const tavilyMissing = !isConfigured("tavily");
+  const flags = [...response.flags, ...(unavailable ? [{ type: "research_unavailable" as const, text: tavilyMissing ? "Tavily API key not set" : "External research could not be retrieved", reason: tavilyMissing ? "Tavily API key not set; external research is unavailable." : "Tavily request failed." }] : [])];
   let markdown = response.markdown;
   if (unavailable) markdown = `Research unavailable.\n\n${markdown}`;
   if (nodeId === "medicineResearchAgent" && !markdown.trimEnd().endsWith("Confirm with your doctor or pharmacist.")) markdown = `${markdown.trimEnd()}\n\nConfirm with your doctor or pharmacist.`;

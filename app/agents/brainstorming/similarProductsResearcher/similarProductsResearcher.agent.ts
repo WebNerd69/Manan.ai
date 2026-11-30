@@ -7,6 +7,7 @@ import { getEnv } from "@/config/env.config";
 import { createResearchSession, diversifyByDomain, enforceClaimEvidence, resultText, type IdeaProfile } from "@/services/webSearch/brainstormingResearch.service";
 import { IdeaProfileSchema, SimilarProductsStructuredSchema, type SimilarProductsStructured } from "./similarProductsResearcher.schema";
 import { similarProductsResearcherPrompt } from "./similarProductsResearcher.prompt";
+import { isConfigured } from "@/app/config/features.config";
 
 const CandidateSchema = z.object({ name: z.string().min(1), url: z.string(), oneLiner: z.string(), relationship: z.enum(["direct", "adjacent"]) });
 const CandidateListSchema = z.object({ products: z.array(CandidateSchema) });
@@ -154,7 +155,8 @@ export async function runSimilarProductsResearcher(state: MainStateType): Promis
     if (products.some((product) => product.sources.some((source) => source.publishedDate && Number.isFinite(Date.parse(source.publishedDate)) && Date.parse(source.publishedDate) < Date.now() - 18 * 30 * 24 * 60 * 60 * 1000))) flags.push("older_sources");
     const structured = SimilarProductsStructuredSchema.parse({ ideaProfile: profile, products, comparison: { ...landscape.comparison, products: comparison }, marketGaps: marketGaps.claims, researchTrace: session.snapshot(), flags });
     const markdown = renderSimilarProductsMarkdown(structured);
-    const output = AgentOutputSchema.parse({ nodeId: "similarProductsResearcherAgent", title: "Similar products", markdown, structured, language: state.outputLanguage, flags: flags.map((type) => ({ type: type === "limited_results" ? "needs_review" : "research_unavailable", text: type === "limited_results" ? "Limited product results" : "Research unavailable", reason: type })), sources: [...evidence], attempt });
+    const tavilyMissing = !isConfigured("tavily");
+    const output = AgentOutputSchema.parse({ nodeId: "similarProductsResearcherAgent", title: "Similar products", markdown, structured, language: state.outputLanguage, flags: flags.map((type) => ({ type: type === "limited_results" ? "needs_review" : "research_unavailable", text: type === "limited_results" ? "Limited product results" : tavilyMissing ? "Tavily API key not set" : "Research unavailable", reason: type === "research_unavailable" && tavilyMissing ? "Tavily API key not set; research is unavailable." : type })), sources: [...evidence], attempt });
     await saveAgentOutput({ userId: state.userId, conversationId: state.conversationId, runId: state.runId, category: "brainstorming", output });
     return { agentOutputs: { similarProductsResearcherAgent: output } };
 }

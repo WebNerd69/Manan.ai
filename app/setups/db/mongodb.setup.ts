@@ -1,23 +1,40 @@
 import { MongoClient, type Db } from "mongodb";
 import { getEnv } from "@/app/config/env.config";
+import { assertConfigured, isConfigured } from "@/app/config/features.config";
 
-type MongoCache = { client?: MongoClient; db?: Db };
+type MongoCache = { client?: MongoClient; db?: Db; connecting?: Promise<Db> };
 declare global {
     var __mananMongo: MongoCache | undefined;
 }
 
 export async function getMongoDb(): Promise<Db> {
+    assertConfigured("mongodb");
     globalThis.__mananMongo ??= {};
-    if (!globalThis.__mananMongo.db) {
+    if (globalThis.__mananMongo.db) return globalThis.__mananMongo.db;
+    globalThis.__mananMongo.connecting ??= (async () => {
         const env = getEnv();
-        const client = new MongoClient(env.MONGODB_URI);
-        await client.connect();
-        const db = client.db(env.MONGODB_DATABASE);
-        globalThis.__mananMongo.client = client;
-        globalThis.__mananMongo.db = db;
-        await ensureMongoIndexes(db);
-    }
-    return globalThis.__mananMongo.db;
+        const client = new MongoClient(env.MONGODB_URI, { serverSelectionTimeoutMS: 1_500 });
+        try {
+            await client.connect();
+            const db = client.db(env.MONGODB_DATABASE);
+            await ensureMongoIndexes(db);
+            globalThis.__mananMongo!.client = client;
+            globalThis.__mananMongo!.db = db;
+            return db;
+        } catch (error) {
+            await client.close().catch(() => undefined);
+            throw error;
+        }
+    })().catch((error: unknown) => {
+        if (globalThis.__mananMongo) globalThis.__mananMongo.connecting = undefined;
+        throw error;
+    });
+    return globalThis.__mananMongo.connecting;
+}
+
+export function mongoHealthState(): "connected" | "unavailable" | "not_configured" {
+    if (!isConfigured("mongodb")) return "not_configured";
+    return globalThis.__mananMongo?.db ? "connected" : "unavailable";
 }
 
 export async function getMongoClient(): Promise<MongoClient> {

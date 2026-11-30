@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { getEnv } from "@/app/config/env.config";
+import { assertConfigured } from "@/app/config/features.config";
 
 const MemoryEventSchema = z.object({
     eventId: z.string().optional(),
@@ -12,12 +13,7 @@ const MemoryEventSchema = z.object({
 const MemoryResponseSchema = z.object({ events: z.array(MemoryEventSchema).default([]) });
 function config(): { url: string; token: string } {
     const env = getEnv();
-    if (
-        !env.REDIS_IRIS_AGENT_MEMORY_URL ||
-        !env.REDIS_IRIS_AGENT_MEMORY_TOKEN ||
-        !env.REDIS_IRIS_AGENT_MEMORY_STORE_ID
-    )
-        throw new Error("Redis Iris Agent Memory credentials are not configured");
+    assertConfigured("redisIrisMemory");
     return {
         url: `${env.REDIS_IRIS_AGENT_MEMORY_URL.replace(/\/$/, "")}/iris/data/v1/agent-memory/stores/${encodeURIComponent(env.REDIS_IRIS_AGENT_MEMORY_STORE_ID)}`,
         token: env.REDIS_IRIS_AGENT_MEMORY_TOKEN,

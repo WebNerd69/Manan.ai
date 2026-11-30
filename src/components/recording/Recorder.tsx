@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useSafeAuth, useClerkConfigured, useFeatureConfigured } from "@src/providers/clerk-safe";
 import { useRouter } from "next/navigation";
 import {
     AlertTriangle,
@@ -57,7 +57,10 @@ const CATEGORY_OPTIONS = [
 type SettingsPanel = "languages" | "category" | "words";
 
 export function Recorder() {
-    const { getToken } = useAuth();
+    const clerkConfigured = useClerkConfigured();
+    const assemblyConfigured = useFeatureConfigured("assemblyai");
+    const geminiConfigured = useFeatureConfigured("gemini");
+    const { getToken } = useSafeAuth();
     const router = useRouter();
     const capabilities = useCapabilities();
     const settings = useSettings();
@@ -834,13 +837,13 @@ export function Recorder() {
     const wordsSummary = keyterms.length
         ? `${keyterms.length} custom word${keyterms.length === 1 ? "" : "s"}`
         : "Add words to recognise";
-    const micReady = canStart && consent;
+    const micReady = canStart && consent && clerkConfigured && assemblyConfigured;
     const canProcess = !(
         recording ||
         busy ||
         transcribing ||
         !enoughWords ||
-        !text.trim()
+        !text.trim() || !geminiConfigured
     );
     const sheetOpen = (openPanel !== null && !recording) || deviceOpen;
 
@@ -996,6 +999,8 @@ export function Recorder() {
                     description="Just talk. You’ll review the transcript before anything is processed."
                 />
             </div>
+            {(!clerkConfigured || !assemblyConfigured) && <p role="status" className="mb-4 rounded-xl border border-amber-500/30 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-50">{!clerkConfigured && <span>Authentication key not set. </span>}{!assemblyConfigured && <span>AssemblyAI key not set. </span>}Recording is unavailable until these keys are configured.</p>}
+            {!geminiConfigured && <p role="status" className="mb-4 rounded-xl border p-3 text-sm">Google API key not set. AI processing is disabled.</p>}
 
             {!consent && (
                 <div className="mn-fade-up mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-muted/40 p-4 max-sm:mb-3 max-sm:flex-nowrap max-sm:p-3">
@@ -1413,6 +1418,7 @@ export function Recorder() {
                                             void start();
                                         }}
                                         disabled={!micReady}
+                                        title={!clerkConfigured ? "Authentication key not set" : !assemblyConfigured ? "AssemblyAI key not set" : undefined}
                                         aria-label="Start recording"
                                     >
                                         <Mic className="mn-pop size-10" />

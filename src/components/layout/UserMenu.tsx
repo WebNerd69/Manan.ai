@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useSafeClerk, useSafeUser, useClerkConfigured } from "@src/providers/clerk-safe";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, LogOut, UserRound } from "lucide-react";
 import { toast } from "sonner";
@@ -10,8 +10,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Button } from "@src/components/ui/button";
 
 export function UserMenu() {
-  const { user } = useUser();
-  const clerk = useClerk();
+  const configured = useClerkConfigured();
+  if (!configured) return <span className="px-2 text-xs text-muted-foreground">Authentication key not set</span>;
+  return <ConfiguredUserMenu />;
+}
+
+function ConfiguredUserMenu() {
+  const { user } = useSafeUser();
+  const clerk = useSafeClerk();
   const queryClient = useQueryClient();
   const [signingOut, setSigningOut] = useState(false);
   const name = user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? "Account";

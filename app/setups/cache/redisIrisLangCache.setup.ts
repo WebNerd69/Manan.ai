@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getEnv } from "@/app/config/env.config";
+import { assertConfigured } from "@/app/config/features.config";
 
 export const LangCacheEntrySchema = z.object({
     id: z.string(),
@@ -19,12 +20,7 @@ export type LangCacheHit = { id: string; score: number };
 
 function endpoint(): { url: string; token: string } {
     const env = getEnv();
-    if (
-        !env.REDIS_IRIS_LANGCACHE_URL ||
-        !env.REDIS_IRIS_LANGCACHE_TOKEN ||
-        !env.REDIS_IRIS_LANGCACHE_CACHE_ID
-    )
-        throw new Error("Redis Iris LangCache credentials are not configured");
+    assertConfigured("redisIrisLangCache");
     return {
         url: `${env.REDIS_IRIS_LANGCACHE_URL.replace(/\/$/, "")}/v1/caches/${encodeURIComponent(env.REDIS_IRIS_LANGCACHE_CACHE_ID)}`,
         token: env.REDIS_IRIS_LANGCACHE_TOKEN,

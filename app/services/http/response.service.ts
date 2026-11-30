@@ -15,7 +15,7 @@ export function jsonError(error: unknown): NextResponse {
         );
     if (error instanceof AppError)
         return NextResponse.json(
-            { error: { code: error.code, message: error.message } },
+            { error: { code: error.code, message: error.message, ...(error.details ?? {}) } },
             { status: error.status },
         );
     return NextResponse.json(

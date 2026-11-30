@@ -6,6 +6,7 @@ import { searchTavily, type TavilyResult } from "@/setups/webSearch/tavily.setup
 import { AgentOutputSchema, type AgentNodeResult, type MainStateType } from "@/graphs/state";
 import { saveAgentOutput } from "@/repositories/outputs.repository";
 import { MedicineResearchSchema, type MedicineInformation } from "./medicineResearch.schema";
+import { isConfigured } from "@/app/config/features.config";
 
 const CandidateSchema = z.object({ medicines: z.array(z.object({ nameAsHeard: z.string(), sourceQuote: z.string(), timingFromConversation: z.string().optional() })) });
 const ExtractionSchema = z.object({ resolved: z.boolean(), confidence: z.enum(["high", "medium", "low"]), resolvedName: z.string().optional(), whatUsedFor: z.string().optional(), drugClass: z.string().optional() });
@@ -35,7 +36,7 @@ async function oneMedicine(m: z.infer<typeof CandidateSchema>["medicines"][numbe
   try { results = await searchTavily(`${m.nameAsHeard} medicine what is it used for generic name drug class`, domains, { searchDepth: "advanced", maxResults: 8 }); }
   catch { results = []; }
   results = results.filter((r) => allowed(r.url, domains));
-  if (!results.length) return { unavailable: true, value: { nameAsHeard: m.nameAsHeard, verified: false, doseAndTiming: timing, sources: [], flags: [{ type: "research_unavailable", text: m.nameAsHeard, reason: "Medicine information couldn't be loaded." }, { type: "verify", text: m.nameAsHeard, reason: "The medicine could not be confirmed from retrieved sources." }] } };
+  if (!results.length) return { unavailable: true, value: { nameAsHeard: m.nameAsHeard, verified: false, doseAndTiming: timing, sources: [], flags: [{ type: "research_unavailable", text: isConfigured("tavily") ? m.nameAsHeard : "Tavily API key not set", reason: isConfigured("tavily") ? "Medicine information couldn't be loaded." : "Tavily API key not set; medicine research is unavailable." }, { type: "verify", text: m.nameAsHeard, reason: "The medicine could not be confirmed from retrieved sources." }] } };
   try {
     const extraction = await invokeModelWithFallback("smart", async (model) => model.withStructuredOutput(ExtractionSchema).invoke([
       new SystemMessage("Resolve the medicine name only when these retrieved medical pages clearly identify the spelling or brand-to-generic match. State what it is used for and its drug class only when explicitly supported by the pages. If ambiguous, resolved=false and provide no resolvedName, use, or class. Never use model memory. Keep the answer plain and in the requested output language."),
@@ -44,7 +45,7 @@ async function oneMedicine(m: z.infer<typeof CandidateSchema>["medicines"][numbe
     const verified = extraction.resolved && extraction.confidence === "high" && Boolean(extraction.resolvedName?.trim());
     return { unavailable: false, value: { nameAsHeard: m.nameAsHeard, ...(verified ? { resolvedName: extraction.resolvedName!.trim(), whatUsedFor: extraction.whatUsedFor?.trim(), drugClass: extraction.drugClass?.trim() } : {}), verified, doseAndTiming: timing, sources: verified ? results.slice(0, 6).map(({ title, url }) => ({ title, url })) : [], flags: verified ? [] : [{ type: "verify", text: m.nameAsHeard, reason: "Couldn't confirm this medicine name from the retrieved sources." }] } };
   } catch {
-    return { unavailable: true, value: { nameAsHeard: m.nameAsHeard, verified: false, doseAndTiming: timing, sources: [], flags: [{ type: "research_unavailable", text: m.nameAsHeard, reason: "Medicine information couldn't be loaded." }] } };
+    return { unavailable: true, value: { nameAsHeard: m.nameAsHeard, verified: false, doseAndTiming: timing, sources: [], flags: [{ type: "research_unavailable", text: isConfigured("tavily") ? m.nameAsHeard : "Tavily API key not set", reason: isConfigured("tavily") ? "Medicine information couldn't be loaded." : "Tavily API key not set; medicine research is unavailable." }] } };
   }
 }
 export function renderMedicineResearch(value: z.infer<typeof MedicineResearchSchema>) {
