@@ -1,8 +1,8 @@
 import { executeAgentNode } from "@/agents/shared/runAgent";
 import type { MainStateType, AgentNodeResult } from "@/graphs/state";
 import { listMakerPrompt } from "./listMaker.prompt";
-import { ListMakerStructuredSchema } from "./listMaker.schema";
+import { ListMakerModelSchema } from "./listMaker.schema";
 
 export function runListMaker(state: MainStateType): Promise<AgentNodeResult> {
-  return executeAgentNode("listMakerAgent", listMakerPrompt, state, ListMakerStructuredSchema);
+  return executeAgentNode("listMakerAgent", listMakerPrompt, state, ListMakerModelSchema);
 }
