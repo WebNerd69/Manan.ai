@@ -40,6 +40,7 @@ import { BrainstormingTechStructuredSchema } from "@/agents/brainstorming/brains
 import { SummaryGenStructuredSchema } from "@/agents/brainstorming/summaryGen/summaryGen.schema";
 import { SuggestionStructuredSchema } from "@/agents/brainstorming/suggestion/suggestion.schema";
 import { brainstormingManagerPrompt } from "@/agents/brainstorming/brainstormingManager/brainstormingManager.prompt";
+import { withCompactClassroomResearchContext } from "@/agents/classroom/classroomResearchQuery";
 
 const ClassificationSchema = z.object({
     category: z.enum(["classroom", "workMeeting", "brainstorming", "dayToDay"]),
@@ -849,7 +850,9 @@ export async function createMainGraph(options: { checkpointer?: MongoDBSaver } =
                 executeResearchNode(
                     nodeName,
                     agentDescriptions[nodeName],
-                    state,
+                    nodeName === "videoResourceResearchAgent" || nodeName === "textResourceResearchAgent"
+                        ? withCompactClassroomResearchContext(state)
+                        : state,
                     nodeName === "videoResourceResearchAgent" ? ["youtube.com"] : [],
                 ),
             );

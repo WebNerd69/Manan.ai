@@ -1,8 +1,8 @@
-import { executeAgentNode } from "@/agents/shared/runAgent";
 import type { MainStateType, AgentNodeResult } from "@/graphs/state";
+import { executeOptionalClassroomAgent } from "@/agents/classroom/optionalClassroomAgent";
 import { flashcardGenPrompt } from "./flashcardGen.prompt";
-import { FlashcardDeckSchema } from "./flashcardGen.schema";
+import { FlashcardDeckModelSchema } from "./flashcardGen.schema";
 
 export function runFlashcardGen(state: MainStateType): Promise<AgentNodeResult> {
-  return executeAgentNode("flashcardGenAgent", flashcardGenPrompt, state, FlashcardDeckSchema);
+  return executeOptionalClassroomAgent("flashcardGenAgent", "Flashcards", flashcardGenPrompt, state, FlashcardDeckModelSchema);
 }
